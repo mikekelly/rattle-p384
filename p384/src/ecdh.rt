@@ -10,6 +10,7 @@ use crate::scalar;
 ghost { use Rattle.p384spec.specs.P384 as twin };
 ghost { from native.List use replicate };
 ghost { from native.Bool use ltb, leb };
+ghost { from Rattle.p384.specs.Lemmas.Twin use RcbLaws };
 
 /// Whether the scalar's integer is in [1, n − 1] (SP 800-56A §5.6.1.2). The two tests are
 /// masks and a subtraction with borrow; their answer is returned, and so is public.
@@ -116,6 +117,12 @@ pub fn public_key(secret: &[u8; 48], public: &mut [u8; 97]) -> bool
         | Some v ↦ (result ≡ true) × (public.new ≡ v)
         ]
     }
+    ensures twin {
+        RcbLaws → elim (twin.public_key secret.now) [
+          None ↦ (result ≡ false) × (public.new ≡ replicate 97 0)
+        | Some v ↦ (result ≡ true) × (public.new ≡ v)
+        ]
+    }
 {
     let mut k: fe = [0u64; 6];
     field::from_bytes(&mut k, secret.split_at(0usize).1);
@@ -150,6 +157,12 @@ pub fn public_key(secret: &[u8; 48], public: &mut [u8; 97]) -> bool
 pub fn ecdh(secret: &[u8; 48], peer: &[u8; 97], shared: &mut [u8; 48]) -> bool
     ensures {
         elim (specs.ecdh_rcb secret.now peer.now) [
+          None ↦ (result ≡ false) × (shared.new ≡ replicate 48 0)
+        | Some z ↦ (result ≡ true) × (shared.new ≡ z)
+        ]
+    }
+    ensures twin {
+        RcbLaws → elim (twin.ecdh secret.now peer.now) [
           None ↦ (result ≡ false) × (shared.new ≡ replicate 48 0)
         | Some z ↦ (result ≡ true) × (shared.new ≡ z)
         ]

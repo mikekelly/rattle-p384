@@ -1,0 +1,203 @@
+-- From the code's specification to the twin, up to the theorem of Renes, Costello and Batina.
+--
+-- The code is proved to compute public_key_rcb and ecdh_rcb (specs/Ecdh.antt): the twin's
+-- public_key and ecdh with the scalar multiplication done by the RCB formulas in projective
+-- coordinates (specs/Rcb.antt). This file proves that those are the twin's public_key and ecdh,
+-- whose scalar multiplication is done by the affine group law of SP 800-186 Appendix A.1.1,
+-- for every input, given `RcbLaws`: that one RCB addition or doubling of coordinates standing
+-- for two points of the curve stands for their sum, which is again a point of the curve. That is
+-- the RCB paper's Theorem 1 for these formulas, with the closure of the group law; it rests on p
+-- being prime and on the curve having no point of order 2, and it is not proved here
+-- (docs/SPEC-REVIEW.md). Everything else is: the tables, the digits, the selection by digit,
+-- the windows, the decoding and the encodings agree.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bool use eqb, leb, ltb
+from native.List use drop, get_or, length, take
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from RattleGenerated.Prelude use ⊤
+from Rattle.p384spec.specs.P384 use
+    Gx, Gy, Point, add, affine, b, decode_point, digit, double, double4, ecdh, encode_point, fdiv, fe2os, finv, fmul,
+    infinity, on_curve, os2i, p, public_key, table, table_upto, valid_scalar, window_mul, windows
+from Rattle.p384.specs.Rcb use
+    ProjPoint, affine_to_proj, proj_identity, proj_to_affine, rcb_add, rcb_double, rcb_double4, rcb_table,
+    rcb_table_upto, rcb_window_mul, rcb_windows
+from Rattle.p384.specs.Ecdh use ecdh_rcb, public_key_rcb
+
+-- R stands for A: the point at infinity as (0 : Y : 0) with Y ≠ 0, and (x, y) as (X : Y : Z)
+-- with Z ≠ 0, X/Z = x and Y/Z = y, the divisions as the twin's fdiv.
+abbrev pub represents : ProjPoint → Point → Type 0
+represents R infinity = (R.0 ≡ 0) × (R.2 ≡ 0) × (R.1 ≢ 0)
+represents R (affine x y) = (R.2 ≢ 0) × (fdiv R.0 R.2 ≡ x) × (fdiv R.1 R.2 ≡ y)
+
+-- A point of the curve: the point at infinity, or (x, y) with x and y below p on the curve.
+abbrev pub on_curve_point : Point → Type 0
+on_curve_point infinity = ⊤
+on_curve_point (affine x y) = (x < p) × (y < p) × (on_curve x y ≡ true)
+
+abbrev pub good : ProjPoint → Point → Type 0
+good R A = represents R A × on_curve_point A
+
+-- What the RCB formulas are taken to do: their addition and doubling of coordinates that stand
+-- for points of the curve stand for the twin's sum and double, which are points of the curve.
+pub record RcbLaws : Type 0 where
+  pub add-good : (R1 R2 : ProjPoint) (A1 A2 : Point) → good R1 A1 → good R2 A2 → good (rcb_add R1 R2) (add A1 A2)
+  pub double-good : (R : ProjPoint) (A : Point) → good R A → good (rcb_double R) (double A)
+
+-- Lists of points, entry by entry.
+abbrev pub all_good : List ProjPoint → List Point → Type 0
+all_good [] [] = ⊤
+all_good (R ∷ Rs) [] = ⊥
+all_good [] (A ∷ As) = ⊥
+all_good (R ∷ Rs) (A ∷ As) = good R A × all_good Rs As
+
+id-good : good proj_identity infinity
+id-good = ((refl, refl, λ e. absurd (cc e)), _)
+
+get-good : (Rs : List ProjPoint) (As : List Point) (i : ℕ) (dR : ProjPoint) (dA : Point)
+    → all_good Rs As → good dR dA → good (get_or Rs i dR) (get_or As i dA)
+get-good [] [] i dR dA h d = d
+get-good (R ∷ Rs) [] i dR dA h d = absurd h
+get-good [] (A ∷ As) i dR dA h d = absurd h
+get-good (R ∷ Rs) (A ∷ As) zero dR dA h d = h.0
+get-good (R ∷ Rs) (A ∷ As) (suc i) dR dA h d = get-good Rs As i dR dA h.1 d
+
+append-good : (Rs : List ProjPoint) (As : List Point) (R : ProjPoint) (A : Point)
+    → all_good Rs As → good R A → all_good (Rs ++ [ R ]) (As ++ [ A ])
+append-good [] [] R A h g = (g, _)
+append-good (R' ∷ Rs) [] R A h g = absurd h
+append-good [] (A' ∷ As) R A h g = absurd h
+append-good (R' ∷ Rs) (A' ∷ As) R A h g = (h.0, append-good Rs As R A h.1 g)
+
+-- The tables agree, entry by entry.
+table-good : (L : RcbLaws) (R : ProjPoint) (A : Point) → good R A → (m : ℕ) → all_good (rcb_table_upto R m) (table_upto A m)
+table-good L R A g zero = _
+table-good L R A g (suc zero) = (g, _)
+table-good L R A g (suc (suc j)) =
+    let t = rcb_table_upto R (suc j) in
+    let t' = table_upto A (suc j) in
+    let h = table-good L R A g (suc j) in
+    append-good t t' _ _ h (next (eqb (j % 2) 0) h)
+  where
+    next : (c : Bool) → all_good (rcb_table_upto R (suc j)) (table_upto A (suc j))
+        → good (cond c (rcb_double (get_or (rcb_table_upto R (suc j)) (j / 2) proj_identity))
+                       (rcb_add (get_or (rcb_table_upto R (suc j)) j proj_identity) R))
+               (cond c (double (get_or (table_upto A (suc j)) (j / 2) infinity))
+                       (add (get_or (table_upto A (suc j)) j infinity) A))
+    next true h = L.double-good _ _ (get-good _ _ (j / 2) proj_identity infinity h id-good)
+    next false h = L.add-good _ _ _ _ (get-good _ _ j proj_identity infinity h id-good) g
+
+double4-good : (L : RcbLaws) (R : ProjPoint) (A : Point) → good R A → good (rcb_double4 R) (double4 A)
+double4-good L R A g = L.double-good _ _ (L.double-good _ _ (L.double-good _ _ (L.double-good _ _ g)))
+
+windows-good : (L : RcbLaws) (T : List ProjPoint) (T' : List Point) (k i : ℕ) (R : ProjPoint) (A : Point)
+    → all_good T T' → good R A → good (rcb_windows T k i R) (windows T' k i A)
+windows-good L T T' k zero R A hT g = g
+windows-good L T T' k (suc i) R A hT g =
+    windows-good L T T' k i _ _ hT
+      (L.add-good _ _ _ _ (double4-good L R A g) (get-good T T' (digit k i) proj_identity infinity hT id-good))
+
+-- The code's scalar multiplication stands for the twin's.
+pub window-good : (L : RcbLaws) (k : ℕ) (R : ProjPoint) (A : Point) → good R A → good (rcb_window_mul k R) (window_mul k A)
+unfolding rcb_window_mul window_mul
+window-good L k R A g =
+    let hT : all_good (rcb_table R) (table A) = (id-good, table-good L R A g 15) in
+    windows-good L (rcb_table R) (table A) k 95 (get_or (rcb_table R) (digit k 95) proj_identity)
+      (get_or (table A) (digit k 95) infinity) hT (get-good (rcb_table R) (table A) (digit k 95) proj_identity infinity hT id-good)
+
+-- Coordinates that stand for a point give it back.
+pub to-affine : (R : ProjPoint) (A : Point) → represents R A → proj_to_affine R ≡ A
+to-affine R infinity h = ap (λ z. cond (eqb z 0) infinity (affine (fdiv R.0 z) (fdiv R.1 z))) h.1
+to-affine R (affine x y) h =
+    let c : eqb R.2 0 ≡ false = grind (h.0) in
+    ap (λ c'. cond c' infinity (affine (fdiv R.0 R.2) (fdiv R.1 R.2))) c ∙ ap₂ affine h.1 h.2
+
+-- (x, y, 1) stands for (x, y), for x and y below p.
+fdiv-one : (x : ℕ) → x < p → fdiv x 1 ≡ x
+fdiv-one x h =
+    let one : finv 1 ≡ 1 = refl in
+    ap (fmul x) one ∙ omega h
+
+from-affine : (x y : ℕ) → x < p → y < p → on_curve x y ≡ true → good (x, y, 1) (affine x y)
+from-affine x y hx hy hc = ((λ e. absurd (cc e), fdiv-one x hx, fdiv-one y hy), (hx, hy, hc))
+
+-- What the twin's checks of a peer's point give.
+decoded-good : (M : List ℕ)
+    → (eqb (length M) 97 && eqb (get_or M 0 0) 4 && ltb (os2i (take 48 (drop 1 M))) p && ltb (os2i (drop 49 M)) p
+        && on_curve (os2i (take 48 (drop 1 M))) (os2i (drop 49 M))) ≡ true
+    → good (os2i (take 48 (drop 1 M)), os2i (drop 49 M), 1) (affine (os2i (take 48 (drop 1 M))) (os2i (drop 49 M)))
+decoded-good M h = from-affine _ _ (grind h) (grind h) (grind h)
+
+-- Both ECDH functions, unfolded once.
+abbrev twin-tail : Point → Option (List ℕ)
+twin-tail A = elim A [ infinity ↦ none | affine x y ↦ some (fe2os x) ]
+
+abbrev twin-mid : (Point → Point) → Option Point → Option (List ℕ)
+twin-mid f q = elim q [ none ↦ none | some Q ↦ twin-tail (f Q) ]
+
+ecdh-unfold : (s M : List ℕ) → ecdh s M ≡ cond (valid_scalar (os2i s)) (twin-mid (window_mul (os2i s)) (decode_point M)) none
+unfolding ecdh
+ecdh-unfold s M = refl
+
+ecdh_rcb-unfold : (s M : List ℕ)
+    → ecdh_rcb s M ≡ cond (valid_scalar (os2i s)) (twin-mid (λ Q. proj_to_affine (rcb_window_mul (os2i s) (affine_to_proj Q))) (decode_point M)) none
+unfolding ecdh_rcb
+ecdh_rcb-unfold s M = refl
+
+dp-unfold : (M : List ℕ) → decode_point M
+    ≡ cond (eqb (length M) 97 && eqb (get_or M 0 0) 4 && ltb (os2i (take 48 (drop 1 M))) p && ltb (os2i (drop 49 M)) p
+            && on_curve (os2i (take 48 (drop 1 M))) (os2i (drop 49 M)))
+        (some (affine (os2i (take 48 (drop 1 M))) (os2i (drop 49 M)))) none
+unfolding decode_point
+dp-unfold M = refl
+
+-- The code's ECDH is the twin's, given RcbLaws.
+pub ecdh-is-twin : (L : RcbLaws) (s M : List ℕ) → ecdh_rcb s M ≡ ecdh s M
+ecdh-is-twin L s M =
+    let d = os2i s in
+    let x = os2i (take 48 (drop 1 M)) in
+    let y = os2i (drop 49 M) in
+    let f = λ (Q : Point). proj_to_affine (rcb_window_mul d (affine_to_proj Q)) in
+    let mids : twin-mid f (decode_point M) ≡ twin-mid (window_mul d) (decode_point M) =
+        ap (twin-mid f) (dp-unfold M) ∙ by-check _ refl ∙ ap (twin-mid (window_mul d)) (sym (dp-unfold M)) in
+    ecdh_rcb-unfold s M ∙ ap (λ m. cond (valid_scalar d) m none) mids ∙ sym (ecdh-unfold s M)
+  where
+    by-check : (c : Bool)
+        → (eqb (length M) 97 && eqb (get_or M 0 0) 4 && ltb (os2i (take 48 (drop 1 M))) p && ltb (os2i (drop 49 M)) p
+            && on_curve (os2i (take 48 (drop 1 M))) (os2i (drop 49 M))) ≡ c
+        → twin-mid (λ (Q : Point). proj_to_affine (rcb_window_mul (os2i s) (affine_to_proj Q)))
+            (cond c (some (affine (os2i (take 48 (drop 1 M))) (os2i (drop 49 M)))) none)
+          ≡ twin-mid (window_mul (os2i s)) (cond c (some (affine (os2i (take 48 (drop 1 M))) (os2i (drop 49 M)))) none)
+    by-check false e = refl
+    by-check true e =
+        let g = window-good L (os2i s) _ _ (decoded-good M e) in
+        ap twin-tail (to-affine _ _ g.0)
+
+-- The code's public key is the twin's, given RcbLaws.
+abbrev twin-key : Point → Option (List ℕ)
+twin-key A = elim A [ infinity ↦ none | affine x y ↦ some (encode_point x y) ]
+
+public_key-unfold : (s : List ℕ) → public_key s ≡ cond (valid_scalar (os2i s)) (twin-key (window_mul (os2i s) (affine Gx Gy))) none
+unfolding public_key
+public_key-unfold s = refl
+
+public_key_rcb-unfold : (s : List ℕ)
+    → public_key_rcb s ≡ cond (valid_scalar (os2i s)) (twin-key (proj_to_affine (rcb_window_mul (os2i s) (Gx, Gy, 1)))) none
+unfolding public_key_rcb
+public_key_rcb-unfold s = refl
+
+base-good : good (Gx, Gy, 1) (affine Gx Gy)
+base-good =
+    let c : on_curve Gx Gy ≡ true = refl in
+    from-affine Gx Gy omega omega c
+
+pub public_key-is-twin : (L : RcbLaws) (s : List ℕ) → public_key_rcb s ≡ public_key s
+public_key-is-twin L s =
+    let g = window-good L (os2i s) _ _ base-good in
+    public_key_rcb-unfold s
+    ∙ ap (λ A. cond (valid_scalar (os2i s)) (twin-key A) none) (to-affine _ _ g.0)
+    ∙ sym (public_key-unfold s)

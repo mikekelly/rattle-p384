@@ -7,7 +7,10 @@ mod Ecdh ⦃this_target : ThisTarget⦄ where
 from Rattle.p384.crate.needs use
     ecdh-public_key-returns-then-not-scalar_valid-goal, ecdh-public_key-returns-then-not-to_affine-goal,
     ecdh-public_key-returns-goal, ecdh-ecdh-returns-then-not-valid_k-valid_q-goal,
-    ecdh-ecdh-returns-then-not-to_affine-goal, ecdh-ecdh-returns-goal
+    ecdh-ecdh-returns-then-not-to_affine-goal, ecdh-ecdh-returns-goal,
+    ecdh-public_key-returns-then-not-scalar_valid-clause-twin-goal, ecdh-public_key-returns-then-not-to_affine-clause-twin-goal,
+    ecdh-public_key-returns-clause-twin-goal, ecdh-ecdh-returns-then-not-valid_k-valid_q-clause-twin-goal,
+    ecdh-ecdh-returns-then-not-to_affine-clause-twin-goal, ecdh-ecdh-returns-clause-twin-goal
 from Rattle.p384.crate.contracts use field-GX_MONT-value, field-GY_MONT-value, field-ONE_MONT-value
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
 from native.Bool use eqb
@@ -21,6 +24,8 @@ from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
 from Rattle.p384.specs.Field use eval, feval
 from Rattle.p384.specs.Rcb use ProjPoint, affine_to_proj, feval3, proj_to_affine, rcb_window_mul
 from Rattle.p384.specs.Ecdh use decode_check, decoded, ecdh_rcb, public_key_rcb
+from Rattle.p384.specs.Lemmas.Twin use RcbLaws, ecdh-is-twin, public_key-is-twin
+from Rattle.p384spec.specs.P384 use ecdh as twin-ecdh, public_key as twin-public_key
 from Rattle.p384spec.specs.P384 use Gx, Gy, Point, affine, infinity, decode_point, encode_point, fdiv, fe2os, i2os, os2i, valid_scalar
 
 -- The base point's words stand for (Gx, Gy, 1).
@@ -217,3 +222,29 @@ ecdh-ecdh-returns known =
     let out = shared-store known.borrow-index.new known.index.result.old known.index.result.new _
       known.index.ensures.value.0 known.index.ensures.value.1 (known.end-value ∙ known.to_bytes.ensures.value) in
     rw (ec-ok s M _ _ _ v c hw hz) (refl, known.end-shared ∙ out ∙ ap fe2os xv)
+
+-- The same, of the twin's public_key and ecdh, given the RCB laws (lemmas/Twin.antt).
+
+pub ecdh-public_key-returns-then-not-scalar_valid-clause-twin {𝓁} : ecdh-public_key-returns-then-not-scalar_valid-clause-twin-goal {𝓁}
+ecdh-public_key-returns-then-not-scalar_valid-clause-twin known =
+    λ L. rw (sym (public_key-is-twin L known.args.secret.now)) (ecdh-public_key-returns-then-not-scalar_valid known)
+
+pub ecdh-public_key-returns-then-not-to_affine-clause-twin {𝓁} : ecdh-public_key-returns-then-not-to_affine-clause-twin-goal {𝓁}
+ecdh-public_key-returns-then-not-to_affine-clause-twin known =
+    λ L. rw (sym (public_key-is-twin L known.args.secret.now)) (ecdh-public_key-returns-then-not-to_affine known)
+
+pub ecdh-public_key-returns-clause-twin {𝓁} : ecdh-public_key-returns-clause-twin-goal {𝓁}
+ecdh-public_key-returns-clause-twin known =
+    λ L. rw (sym (public_key-is-twin L known.args.secret.now)) (ecdh-public_key-returns known)
+
+pub ecdh-ecdh-returns-then-not-valid_k-valid_q-clause-twin {𝓁} : ecdh-ecdh-returns-then-not-valid_k-valid_q-clause-twin-goal {𝓁}
+ecdh-ecdh-returns-then-not-valid_k-valid_q-clause-twin known =
+    λ L. rw (sym (ecdh-is-twin L known.args.secret.now known.args.peer.now)) (ecdh-ecdh-returns-then-not-valid_k-valid_q known)
+
+pub ecdh-ecdh-returns-then-not-to_affine-clause-twin {𝓁} : ecdh-ecdh-returns-then-not-to_affine-clause-twin-goal {𝓁}
+ecdh-ecdh-returns-then-not-to_affine-clause-twin known =
+    λ L. rw (sym (ecdh-is-twin L known.args.secret.now known.args.peer.now)) (ecdh-ecdh-returns-then-not-to_affine known)
+
+pub ecdh-ecdh-returns-clause-twin {𝓁} : ecdh-ecdh-returns-clause-twin-goal {𝓁}
+ecdh-ecdh-returns-clause-twin known =
+    λ L. rw (sym (ecdh-is-twin L known.args.secret.now known.args.peer.now)) (ecdh-ecdh-returns known)
