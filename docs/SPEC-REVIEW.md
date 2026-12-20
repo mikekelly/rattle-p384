@@ -289,9 +289,8 @@ of 48 big-endian octets, `os2i`.
    k was generated deterministically, the algorithm outputs failure (its note: a new k "will
    again lead to the same values"). RFC 6979 §3.2 step h.3 and §3.4 instead call a k that gives
    r = 0 unsuitable and go on to the next candidate; RFC 6979 says nothing of s = 0. The twin
-   goes on to the next candidate for both. The header's "retried as RFC 6979 §3.4 says when
-   r or s is 0" is exact for r only. The difference needs r = 0 or s = 0 from a valid k, with
-   probability about 2/n.
+   goes on to the next candidate for both, as the twin's header says. The difference needs
+   r = 0 or s = 0 from a valid k, with probability about 2/n.
 3. **R = O counts as r = 0.** `x_mod_n infinity = 0`, so a candidate whose R is the point at
    infinity is retried. No k in [1, n − 1] gives O, since G has prime order n, so this does not
    arise. In verification, R1 = O is rejected, as §6.4.2 step 6 says.
