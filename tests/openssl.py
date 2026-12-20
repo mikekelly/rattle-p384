@@ -15,7 +15,10 @@ drawn from [1, n − 1]:
 Each round also sends a point that is not on the curve (a random x and y below p, and the
 curve's y² = x³ − 3x + b checked to fail), and one with x = p + a random offset; the driver
 and OpenSSL must both reject them. Edge scalars: 1, 2, n − 1 must be accepted and agree with
-OpenSSL; 0, n, n + 1 and 2^384 − 1 must be rejected by `public` and `ecdh`.
+OpenSSL; 0, n, n + 1 and 2^384 − 1 must be rejected by `public` and `ecdh`. Edge points: the
+points (0, y) and (0, p − y) on the curve, with x = 0, must be accepted and agree with
+OpenSSL, and (p, y), the same point with x written as p, must be rejected by both: SEC 1
+§2.3.6 rejects a coordinate that is not below p.
 """
 
 import os
@@ -95,6 +98,20 @@ def main():
         check(f"public {hex48(d)}", pub.hex(), f"edge scalar {d:#x}: public key")
         check(f"ecdh {hex48(d)} {peer.hex()}", key.exchange(ec.ECDH(), peer_key.public_key()).hex(),
               f"edge scalar {d:#x}: shared secret")
+    y0 = pow(B, (P + 1) // 4, P)            # p ≡ 3 (mod 4), and b is a square: (0, y0) is on the curve
+    assert y0 * y0 % P == B
+    for y in (y0, P - y0):
+        point = b"\x04" + bytes(48) + y.to_bytes(48, "big")
+        if not openssl_accepts(point):
+            sys.exit("FAIL: OpenSSL rejected a point with x = 0")
+        d = rng.randrange(1, N)
+        key, _ = public_of(d)
+        theirs = key.exchange(ec.ECDH(), ec.EllipticCurvePublicKey.from_encoded_point(CURVE, point))
+        check(f"ecdh {hex48(d)} {point.hex()}", theirs.hex(), f"edge point (0, {'y' if y == y0 else 'p - y'})")
+    non_canonical = b"\x04" + P.to_bytes(48, "big") + y0.to_bytes(48, "big")
+    if openssl_accepts(non_canonical):
+        sys.exit("FAIL: OpenSSL accepted x = p")
+    check(f"ecdh {hex48(rng.randrange(1, N))} {non_canonical.hex()}", "invalid", "edge point (p, y): x not below p")
     _, some_peer = public_of(7)
     for d in (0, N, N + 1, 2 ** 384 - 1):
         check(f"public {hex48(d)}", "invalid", f"invalid scalar {d:#x}: public key")
@@ -107,15 +124,19 @@ def main():
     # gives the driver's shared secrets.
     back = 0
     for i, (a, b, key_a, key_b) in enumerate(rounds):
-        pub_a_ours = bytes.fromhex(got[6 * i])
-        pub_b_ours = bytes.fromhex(got[6 * i + 1])
-        theirs = key_a.exchange(ec.ECDH(), ec.EllipticCurvePublicKey.from_encoded_point(CURVE, pub_b_ours))
+        back += 2
+        try:
+            pub_a_ours = ec.EllipticCurvePublicKey.from_encoded_point(CURVE, bytes.fromhex(got[6 * i]))
+            pub_b_ours = ec.EllipticCurvePublicKey.from_encoded_point(CURVE, bytes.fromhex(got[6 * i + 1]))
+        except ValueError:
+            failures.append((f"round {i}: OpenSSL takes our public keys", "two points", f"{got[6 * i]}, {got[6 * i + 1]}"))
+            continue
+        theirs = key_a.exchange(ec.ECDH(), pub_b_ours)
         if theirs.hex() != got[6 * i + 2]:
             failures.append((f"round {i}: OpenSSL's exchange of a with our B", got[6 * i + 2], theirs.hex()))
-        theirs = key_b.exchange(ec.ECDH(), ec.EllipticCurvePublicKey.from_encoded_point(CURVE, pub_a_ours))
+        theirs = key_b.exchange(ec.ECDH(), pub_a_ours)
         if theirs.hex() != got[6 * i + 3]:
             failures.append((f"round {i}: OpenSSL's exchange of b with our A", got[6 * i + 3], theirs.hex()))
-        back += 2
 
     for n, w, g in failures[:10]:
         print(f"FAIL {n}\n  want {w}\n  got  {g}")
