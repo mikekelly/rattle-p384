@@ -120,8 +120,8 @@ add (affine x1 y1) (affine x2 y2) =
 abbrev pub double : Point → Point
 double P = add P P
 
--- Scalar multiplication: kP is P added to itself k times, and 0P is O (SP 800-186 §2.1).
--- This is what kP means; it computes in k steps, so nothing here runs it on a key.
+-- Scalar multiplication: kP is P added to itself k times (SEC 1 §2.2.1), and 0P is O. This is
+-- what kP means; it computes in k steps, so nothing here runs it on a key.
 abbrev pub mul : ℕ → Point → Point
 mul zero P = infinity
 mul (suc k) P = add (mul k P) P
@@ -130,9 +130,10 @@ mul (suc k) P = add (mul k P) P
 -- law above. For k below 2^384, write k = Σ d_i 16^i with digits d_i below 16, i from 0 to
 -- 95. The table holds 0P to 15P; jP is computed as 2 · (j/2)P for even j and as (j − 1)P + P
 -- for odd j. Then from the top digit down: acc = d_95 P, and for i from 94 down to 0, acc
--- becomes 16 acc + d_i P, by four doublings and an addition. In any group this is kP; that it
--- equals `mul k P` on the curve rests on the associativity of the group law, which is not
--- proved here (docs/SPEC-REVIEW.md). This is the form that the KATs compute.
+-- becomes 16 acc + d_i P, by four doublings and an addition. lemmas/Window.antt proves that
+-- this is `mul k P` for every k below 2^384 and every point P of the curve, given that the sum
+-- of two points of the curve is one and that the addition is associative on them; those two
+-- are not proved here (docs/SPEC-REVIEW.md). This is the form that the KATs compute.
 
 -- The 4-bit digit i of k: bits 4i to 4i + 3.
 abbrev pub digit : ℕ → ℕ → ℕ
