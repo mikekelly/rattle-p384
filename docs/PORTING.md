@@ -19,7 +19,11 @@ The library `p384` has three origins:
   and the public interface with its decoding and validation (`p384/src/ecdh.rt`).
 
 The port keeps the sources' names, statements and order wherever it can, so that the two can
-be read side by side. What changed, and why, follows.
+be read side by side. What changed, and why, follows. `python3 -I tools/check_port.py` checks
+the structural claims below mechanically: that fiat's square is its mul, that the port's
+rounds, final reduction, addition, subtraction and `nonzero` are fiat's statements (rounds 2 to
+6 up to renaming), and that the port's point formulas make the extracted code's field
+operations on the same operands in the same order.
 
 ## What the sources claim, and what this port relies on
 

@@ -178,7 +178,7 @@ leaves its temporaries on the stack.
 | `tests/` | The tests above, and `vectors.py`, which reads the pinned vectors |
 | `testdata/` | CAVP's and Wycheproof's vectors, pinned ([SOURCES.md](SOURCES.md)) |
 | `third_party/` | The sources: fiat-crypto's and AUCurves' Rust, and the licences |
-| `tools/` | The generator of the KATs |
+| `tools/` | The generator of the KATs, and `check_port.py`, which checks that the port's statements are its sources' ([docs/PORTING.md](docs/PORTING.md)) |
 | `docs/` | The review of the twin against the standards, and the changes from the sources |
 
 ## Building and testing
