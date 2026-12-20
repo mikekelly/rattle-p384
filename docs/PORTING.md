@@ -19,8 +19,12 @@ The library `p384` has three origins:
   `g1_scalar_mul`, with the helpers that it calls and the Montgomery-domain constants.
 - **Written here**, with no source to port: the inversion by Fermat's little theorem, the
   big-endian conversions of SEC 1, the comparisons that validation needs (`p384/src/field.rt`),
-  the inversion and reduction modulo n (`p384/src/fiatn.rt`), and the public interface with its
-  decoding and validation (`p384/src/ecdh.rt`).
+  the inversion and reduction modulo n (`p384/src/fiatn.rt`), the public interface with its
+  decoding and validation (`p384/src/ecdh.rt`), and all of ECDSA: signing with RFC 6979's k
+  (`p384/src/signing.rt`), verification (`p384/src/verifying.rt`), the DER encoding and its
+  strict decoding (`p384/src/der.rt`), and the public module (`p384/src/ecdsa.rt`). AUCurves
+  has an ECDSA of its own, which this port does not use; SHA-384 and HMAC-SHA-384 are
+  rattle-sha2's, called through its public functions.
 
 The port keeps the sources' names, statements and order wherever it can, so that the two can be
 read side by side. What changed, and why, follows. `python3 -I tools/check_port.py` checks some
@@ -183,6 +187,22 @@ Written here, in `fiatn.rt`:
 - **The interface** (`ecdh.rt`): `public_key` and `ecdh` as SP 800-56A §5.6.1.2 and §5.7.1.2
   and SEC 1 §2.3.3–§2.3.4 say, with partial public-key validation (SP 800-186 D.1.1.1). They
   write zeros when they return false.
+- **Signing** (`signing.rt`): FIPS 186-5 §6.4.1 with RFC 6979 §3.2's k, step by step as the
+  twin has them: SHA-384 of the message; e reduced modulo n once (it is bits2octets(h1)'s
+  integer too; the twin keeps e unreduced and reduces with the sum, which a lemma shows equal);
+  RFC 6979 steps b to g with `sha2::hmac_sha384` on 145-octet inputs V ‖ 0x00 or 0x01 ‖
+  int2octets(d) ‖ bits2octets(h1); then at most four candidates, each V = HMAC_K(V), k = its
+  integer, R = kG by the window, r = x mod n by `fiatn::reduce_once`, s = k⁻¹ (e + r d) mod n
+  in the Montgomery domain modulo n; after a failed candidate K = HMAC_K(V ‖ 0x00) and V =
+  HMAC_K(V) under the new K (step h.3).
+- **Verification** (`verifying.rt`): FIPS 186-5 §6.4.2: the key by `ecdh::decode_point`, r and
+  s checked in [1, n − 1], w = s⁻¹, u1 = e w, u2 = r w, u1 G and u2 Q by the window and summed
+  by one `curve::add`, then x mod n compared with r. Its inputs are public.
+- **DER** (`der.rt`): the encoding writes each INTEGER from the first nonzero octet, with a 00
+  before an octet of 128 or more; the decoding reads the lengths where DER puts them, rejects
+  early only what can never re-encode to itself (a length over 49, sizes that do not add up),
+  copies r and s, re-encodes them with the encoder, and accepts exactly when that gives the
+  input back, octet for octet, as the twin's `der_decode` says.
 
 ## Constant time
 
@@ -202,7 +222,8 @@ In the source, two branches depend on secret data: on whether d is in [1, n − 
 which is public, is not), and on whether the result of the scalar multiplication is the point
 at infinity (`to_affine`).
 
-The machine code of the driver built here (`bazel-bin/cli/p384cli`, SHA-256
+The machine code of the driver as built before ECDSA was added (commit fb8bf19,
+`bazel-bin/cli/p384cli`, SHA-256
 `f919f4995f460a66dc667b6a327f3f2de933c5db8b328399026dcae636e7c195`) was read, function by
 function: `fiat::mul_round` and `fiat::add` have no conditional jump; `fiat::mul`,
 `curve::add` and `curve::double` have one each, the check of the stack's limit at entry; the

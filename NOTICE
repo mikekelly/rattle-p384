@@ -11,6 +11,8 @@ fiat-crypto
   - p384/src/fiat.rt is ported from fiat-rust/src/p384_64.rs, Rust that fiat-crypto generated
     from its Coq-verified word-by-word Montgomery template. Modified for Rattle:
     docs/PORTING.md lists the changes.
+  - p384/src/fiatn.rt is ported from fiat-rust/src/p384_scalar_64.rs, the same template for
+    arithmetic modulo the group order n, changed in the same way (docs/PORTING.md).
 
 AUCurves
   https://github.com/AU-COBRA/AUCurves, commit f1df41d1d9c2
@@ -30,6 +32,11 @@ rattle-x25519
   https://github.com/mikekelly/rattle-x25519. Copyright (c) 2026 Mike Kelly. MIT License.
   - p384spec/lemmas/Pow.antt is adapted from rfc7748/lemmas/Pow.antt, for P-384's p; the
     layout, the driver's protocol code and the tests follow that repository.
+
+rattle-ed448
+  https://github.com/mikekelly/rattle-ed448. Copyright (c) 2026 Mike Kelly. MIT License.
+  - `copy_into` in p384/src/der.rt and p384/src/signing.rt, with its loop's proof, is
+    ed448/src/bytes.rt's, unchanged.
 
 Rattle
   https://github.com/anthropics/rattle, commit 3237c1496bb7566637d2bacf51c67d8c984d4e56

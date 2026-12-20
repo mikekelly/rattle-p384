@@ -13,7 +13,12 @@ Fetched on 20 December 2026, pinned to these commits. SHA-256 of each file follo
   NIST SP 800-56A Rev. 3 (April 2018), https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-56Ar3.pdf;
   FIPS 186-5 (February 2023), https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.186-5.pdf;
   SEC 1 version 2.0 (May 21, 2009), https://www.secg.org/sec1-v2.pdf;
-  RFC 9846 and RFC 10024, https://www.rfc-editor.org/rfc/rfc9846.txt and https://www.rfc-editor.org/rfc/rfc10024.txt.
+  RFC 9846 and RFC 10024, https://www.rfc-editor.org/rfc/rfc9846.txt and https://www.rfc-editor.org/rfc/rfc10024.txt;
+  for ECDSA, FIPS 186-5 §6.4 and Appendix A.3.3 (above), RFC 6979 (§2.3, §3.2, §3.4),
+  RFC 3279 §2.2.3 (Ecdsa-Sig-Value), https://www.rfc-editor.org/rfc/rfc3279.txt, and RFC 10073,
+  https://www.rfc-editor.org/rfc/rfc10073.txt (the composite signatures that use it). ITU-T
+  X.690's DER rules (§8.1, §8.3, §8.9, §10) are cited from the standard as published, not
+  re-read for this repository.
   The hashes below are of the files as read, fetched on 20 December 2026.
 - Cited, not pinned: Joost Renes, Craig Costello and Lejla Batina, "Complete addition formulas
   for prime order elliptic curves", EUROCRYPT 2016 (LNCS 9665, Springer);
@@ -25,6 +30,7 @@ Fetched on 20 December 2026, pinned to these commits. SHA-256 of each file follo
   also asks that the transcribed chains compute it in the twin's representation, with every
   coordinate below p, which is this repository's obligation, not the paper's.
 - Tools of the tests, not pinned in this repository: OpenSSL 3.5.5 and pyca/cryptography 46.0.5 (tests/openssl.py and tests/ecdsa_openssl.py; tests/protocol.py also states two signatures that they made, as constants).
+- A dependency, fetched by Bazel and not copied: rattle-sha2, https://github.com/mikekelly/rattle-sha2, commit c8a2f372bf1d (MODULE.bazel's `git_override`): SHA-384 and HMAC-SHA-384, proved against their twin, which the ECDSA twin uses.
 
 ```
 6c935d087a2992d0f092665400a2fa99c98db58d96fbe29368f8f48182bed9aa  third_party/fiat-crypto/COPYRIGHT
@@ -71,4 +77,6 @@ fbb9c7c2ba442f03c57b63b43c888311903c9d0f29f89b06efdebd9b619140c5  NIST.FIPS.186-
 b1bee06a814f92ca4677c85b97519be53869b2bf8edc79ade955fb51c0402b17  rfc9846.txt (read; not in this repository)
 5efcfacef53549ec4ff57450dfec28085b34cf3f34d829c541c0ddbe19230dfe  rfc10024.txt (read; not in this repository)
 456e8f17558fdbd206f968b96fc6f1b4a71ea331ab30ad17f711ab3adaa7d701  rfc6979.txt (RFC 6979, as read; not in this repository)
+6d3f19f18e17fa1c68da5aaf4021327748fabca840d7300443b77357a1fc1614  rfc3279.txt (read; not in this repository)
+f3c1a1e2499eec60c54a6334281b3341307214c41938230a65dbb711dafb43c0  rfc10073.txt (read; not in this repository)
 ```
