@@ -1,0 +1,160 @@
+-- The 4-bit window computes kP, P added to itself k times, given the group laws.
+--
+-- The twin's public_key and ecdh compute their scalar multiples by `window_mul`, the window
+-- method of the code. SEC 1 §2.2.1 defines kP as P added to itself k times, which is the twin's
+-- `mul`. This file proves `window_mul k P ≡ mul k P` for every k below 2^384 and every point P
+-- of the curve, given `GroupLaws`: that the sum of two points of the curve is one, and that the
+-- addition is associative on them. Those are among the group axioms that SEC 1 §2.2.1 and
+-- SP 800-186 §2.1.1 state of the curve's points; they are not proved here. The identity laws
+-- hold of the twin's `add` by its definition.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bool use eqb
+from native.List use get_or, get_or-append, get_or-append_right, length, length-append
+from native.Nat use add-mul, add-mul-mod_self_left, mul_assoc, mul_left_comm, mod-add-div, mod-eq_of_lt, mod-lt, mul-le-mul_right, one-le-pow, pow-suc
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from RattleGenerated.Prelude use ⊤
+from Rattle.p384spec.specs.P384 use
+    Point, add, affine, digit, double, double4, infinity, mul, on_curve, p, table, table_upto, window_mul, windows
+from Rattle.p384spec.specs.Lemmas.Pow use pow-mul
+
+-- A point of the curve: the point at infinity, or (x, y) with x and y below p on the curve.
+abbrev pub on_curve_point : Point → Type 0
+on_curve_point infinity = ⊤
+on_curve_point (affine x y) = (x < p) × (y < p) × (on_curve x y ≡ true)
+
+-- The group laws that the proof uses: closure and associativity of `add` on the curve's points.
+pub record GroupLaws : Type 0 where
+  pub closed : (A B : Point) → on_curve_point A → on_curve_point B → on_curve_point (add A B)
+  pub assoc : (A B C : Point) → on_curve_point A → on_curve_point B → on_curve_point C
+      → add (add A B) C ≡ add A (add B C)
+
+add-inf : (A : Point) → add A infinity ≡ A
+add-inf infinity = refl
+add-inf (affine x y) = refl
+
+mul-on : (G : GroupLaws) (P : Point) → on_curve_point P → (k : ℕ) → on_curve_point (mul k P)
+mul-on G P h zero = _
+mul-on G P h (suc k) = G.closed _ _ (mul-on G P h k) h
+
+-- (m + n)P = mP + nP.
+pub mul-add : (G : GroupLaws) (P : Point) → on_curve_point P → (m n : ℕ) → mul (m + n) P ≡ add (mul m P) (mul n P)
+mul-add G P h m zero =
+    let e : m + 0 ≡ m = omega in
+    ap (λ k. mul k P) e ∙ sym (add-inf (mul m P))
+mul-add G P h m (suc n) =
+    let e : m + suc n ≡ suc (m + n) = omega in
+    ap (λ k. mul k P) e ∙ ap (λ X. add X P) (mul-add G P h m n) ∙ G.assoc _ _ _ (mul-on G P h m) (mul-on G P h n) h
+
+double-mul : (G : GroupLaws) (P : Point) → on_curve_point P → (a : ℕ) → double (mul a P) ≡ mul (2 * a) P
+double-mul G P h a =
+    let e : 2 * a ≡ a + a = omega in
+    sym (ap (λ k. mul k P) e ∙ mul-add G P h a a)
+
+double4-mul : (G : GroupLaws) (P : Point) → on_curve_point P → (a : ℕ) → double4 (mul a P) ≡ mul (16 * a) P
+double4-mul G P h a =
+    let e : 2 * (2 * (2 * (2 * a))) ≡ 16 * a = omega in
+    ap (λ X. double (double (double X))) (double-mul G P h a)
+    ∙ ap (λ X. double (double X)) (double-mul G P h (2 * a))
+    ∙ ap double (double-mul G P h (2 * (2 * a)))
+    ∙ double-mul G P h (2 * (2 * (2 * a)))
+    ∙ ap (λ k. mul k P) e
+
+table-length : (P : Point) (m : ℕ) → length (table_upto P m) ≡ m
+table-length P zero = refl
+table-length P (suc zero) = refl
+table-length P (suc (suc j)) =
+    length-append (table_upto P (suc j)) _ ∙ ap (λ n. n + 1) (table-length P (suc j)) ∙ omega
+
+-- The entry after the table's first j + 1, as table_upto computes it.
+abbrev table-next : Point → ℕ → List Point → Point
+table-next P i t = cond (eqb (i % 2) 0) (double (get_or t (i / 2) infinity)) (add (get_or t i infinity) P)
+
+-- Entry j of the table is (j + 1)P.
+table-mul : (G : GroupLaws) (P : Point) → on_curve_point P → (m j : ℕ) → j < m → get_or (table_upto P m) j infinity ≡ mul (suc j) P
+table-mul G P h zero j lt = absurd omega
+table-mul G P h (suc zero) zero lt = refl
+table-mul G P h (suc zero) (suc j) lt = absurd omega
+table-mul G P h (suc (suc i)) j lt =
+    let t = table_upto P (suc i) in
+    let len : length t ≡ suc i = table-length P (suc i) in
+    let ih-half = table-mul G P h (suc i) (i / 2) omega in
+    let ih-last = table-mul G P h (suc i) i omega in
+    let cases : (j < suc i) ⊎ (j ≡ suc i) = omega in
+    elim cases [
+      inl before ↦ get_or-append t [ table-next P i t ] infinity j (omega (len, before)) ∙ table-mul G P h (suc i) j before
+    | inr last ↦
+        let off : j - length t ≡ 0 = omega (len, last) in
+        let at : get_or (t ++ [ table-next P i t ]) j infinity ≡ table-next P i t =
+            get_or-append_right t [ table-next P i t ] infinity j (omega (len, last))
+            ∙ ap (λ k. get_or [ table-next P i t ] k infinity) off in
+        at ∙ new-entry (eqb (i % 2) 0) refl ih-half ih-last ∙ ap (λ k. mul (suc k) P) (sym last)
+    ]
+  where
+    new-entry : (c : Bool) → eqb (i % 2) 0 ≡ c
+        → get_or (table_upto P (suc i)) (i / 2) infinity ≡ mul (suc (i / 2)) P
+        → get_or (table_upto P (suc i)) i infinity ≡ mul (suc i) P
+        → cond c (double (get_or (table_upto P (suc i)) (i / 2) infinity)) (add (get_or (table_upto P (suc i)) i infinity) P)
+          ≡ mul (suc (suc i)) P
+    new-entry true e half last =
+        let even : 2 * suc (i / 2) ≡ suc (suc i) = grind in
+        ap double half ∙ double-mul G P h (suc (i / 2)) ∙ ap (λ k. mul k P) even
+    new-entry false e half last = ap (λ X. add X P) last
+
+-- Entry d of the table with the point at infinity first is dP.
+table-digit : (G : GroupLaws) (P : Point) → on_curve_point P → (d : ℕ) → d < 16 → get_or (table P) d infinity ≡ mul d P
+table-digit G P h zero lt = refl
+table-digit G P h (suc j) lt = table-mul G P h 15 j omega
+
+-- k mod 16^(i + 1) is digit i times 16^i plus k mod 16^i.
+mod-split : (k M : ℕ) → 0 < M → k % (16 * M) ≡ k / M % 16 * M + k % M
+mod-split k M h =
+    let q = k / M in
+    let r = k % M in
+    let e1 : k ≡ r + M * q = sym (mod-add-div k M) in
+    let e2 : q ≡ q % 16 + 16 * (q / 16) = sym (mod-add-div q 16) in
+    let rlt : r < M = mod-lt k h in
+    let qle : q % 16 ≤ 15 = omega in
+    let prod : q % 16 * M ≤ 15 * M = mul-le-mul_right M qle in
+    let s = q % 16 * M + r in
+    let slt : s < 16 * M = omega (prod, rlt) in
+    let spread : r + M * q ≡ r + M * (q % 16 + 16 * (q / 16)) = ap (λ t. r + M * t) e2 in
+    let ek : k ≡ s + 16 * M * (q / 16) = e1 ∙ spread ∙ omega in
+    ap (λ v. v % (16 * M)) ek ∙ add-mul-mod_self_left s (16 * M) (q / 16) ∙ mod-eq_of_lt slt
+
+-- The windows from i down: from aP, they give (a · 16^i + k mod 16^i)P.
+windows-mul : (G : GroupLaws) (P : Point) → on_curve_point P → (k a i : ℕ)
+    → windows (table P) k i (mul a P) ≡ mul (a * 16 ^ i + k % 16 ^ i) P
+windows-mul G P h k a zero =
+    let e : a * 16 ^ 0 + k % 16 ^ 0 ≡ a = omega in
+    sym (ap (λ n. mul n P) e)
+windows-mul G P h k a (suc i) =
+    let M = 16 ^ i in
+    let d = digit k i in
+    let dm : d ≡ k / M % 16 = ap (λ q. k / q % 16) (sym (pow-mul 2 4 i)) in
+    let dlt : d < 16 = omega dm in
+    let step : add (double4 (mul a P)) (get_or (table P) d infinity) ≡ mul (16 * a + d) P =
+        ap₂ add (double4-mul G P h a) (table-digit G P h d dlt) ∙ sym (mul-add G P h (16 * a) d) in
+    let pos : 0 < M = one-le-pow i 16 omega in
+    let p16 : 16 ^ suc i ≡ 16 * M = rw pow-suc omega in
+    let D = k / M % 16 in
+    let left : (16 * a + d) * M ≡ 16 * (a * M) + D * M =
+        ap (λ x. (16 * a + x) * M) dm ∙ add-mul (16 * a) D M ∙ ap (λ x. x + D * M) (mul_assoc 16 a M) in
+    let right : a * 16 ^ suc i ≡ 16 * (a * M) = ap (λ x. a * x) p16 ∙ mul_left_comm a 16 M in
+    let split : k % 16 ^ suc i ≡ D * M + k % M = ap (λ x. k % x) p16 ∙ mod-split k M pos in
+    let arith : (16 * a + d) * M + k % M ≡ a * 16 ^ suc i + k % 16 ^ suc i =
+        rw (left, right, split) omega in
+    ap (windows (table P) k i) step ∙ windows-mul G P h k (16 * a + d) i ∙ ap (λ n. mul n P) arith
+
+-- The window method computes kP, for k below 2^384.
+pub window-is-mul : (G : GroupLaws) (k : ℕ) → k < 2 ^ 384 → (P : Point) → on_curve_point P → window_mul k P ≡ mul k P
+unfolding window_mul
+window-is-mul G k hk P h =
+    let d = digit k 95 in
+    let dlt : d < 16 = omega in
+    let w = windows-mul G P h k d 95 in
+    let e : d * 16 ^ 95 + k % 16 ^ 95 ≡ k = omega in
+    ap (windows (table P) k 95) (table-digit G P h d dlt) ∙ w ∙ ap (λ n. mul n P) e
