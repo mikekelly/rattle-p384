@@ -15,10 +15,15 @@ It also writes p384/kats/specs/*.antt: the same CAVP and Wycheproof vectors as t
 `public_key_rcb` and `ecdh_rcb` (p384/specs/Ecdh.antt), the specification that the code's
 `public_key` and `ecdh` are proved to compute, whose scalar multiplication is the code's
 4-bit window over the RCB formulas in projective coordinates; and in Group.antt, nG and (n − 1)G
-by those formulas.
+by those formulas, and 17 theorems about the formulas on given points: 14 instances of what
+`RcbLaws` (p384/lemmas/Twin.antt) asks, that the result has coordinates below p standing for
+the twin's sum, and 3 that the doubling and the addition of a point to itself agree. The
+numbers that those state are computed here from p384/specs/Rcb.antt's chains, and checked by
+`refl`.
 """
 
 import os
+import re
 import sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -111,18 +116,178 @@ def group():
     return write("Group.antt", lines)
 
 
+# P-384's parameters (SP 800-186 §3.2.1.4), for the numbers that the stronger group KATs state.
+P = 2 ** 384 - 2 ** 128 - 2 ** 96 + 2 ** 32 - 1
+N = 0xffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973
+B = 0xb3312fa7e23ee7e4988e056be3f82d19181d9c6efe8141120314088f5013875ac656398d8a2ed19d2a85c8edd3ec2aef
+GX = 0xaa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760ab7
+GY = 0x3617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5f
+RCB_SPEC = os.path.join(ROOT, "p384", "specs", "Rcb.antt")
+
+
+def rcb_chain(name):
+    """`name`'s chain of field operations, read from p384/specs/Rcb.antt, as a function on
+    triples. Only to write the numbers down: each theorem checks them by `refl`."""
+    text = open(RCB_SPEC).read()
+    start = text.index(f"\n{name} ") + 1
+    text = text[start:text.index("\n\n", start)]
+    params = text[len(name):text.index(" =")].split()
+    steps = re.findall(r"let (\w+) = (.+?) in\n", text)
+    result = re.search(r"\((\w+), (\w+), (\w+)\)\s*$", text).groups()
+    ops = {"fmul": lambda x, y: x * y % P, "fadd": lambda x, y: (x + y) % P, "fsub": lambda x, y: (x + P - y) % P}
+
+    def run(*points):
+        env = {}
+        for var, expr in steps:
+            words = expr.split()
+            if len(words) == 3:
+                env[var] = ops[words[0]](env[words[1]], env[words[2]])
+            elif words == ["b"]:
+                env[var] = B
+            else:
+                point, coordinate = words[0].split(".")
+                env[var] = points[params.index(point)][int(coordinate)]
+        return tuple(env[v] for v in result)
+    return run
+
+
+def affine_add(A1, A2):
+    """The twin's `add`, on the points of the curve: None is the point at infinity."""
+    if A1 is None:
+        return A2
+    if A2 is None:
+        return A1
+    (x1, y1), (x2, y2) = A1, A2
+    if x1 == x2 and (y1 != y2 or y1 == 0):
+        return None
+    lam = (3 * x1 * x1 - 3) * pow(2 * y1, -1, P) if A1 == A2 else (y2 - y1) * pow(x2 - x1, -1, P)
+    x = (lam * lam - x1 - x2) % P
+    return x, (lam * (x1 - x) - y1) % P
+
+
+def rcb_window(k, R):
+    """rcb_window_mul k R, as p384/specs/Rcb.antt defines it."""
+    add, double = rcb_chain("rcb_add"), rcb_chain("rcb_double")
+    upto = [R]
+    for j in range(14):
+        upto.append(double(upto[j // 2]) if j % 2 == 0 else add(upto[j], R))
+    table = [(0, 1, 0)] + upto
+    acc = table[(k >> 380) & 15]
+    for i in reversed(range(95)):
+        for _ in range(4):
+            acc = double(acc)
+        acc = add(acc, table[(k >> (4 * i)) & 15])
+    return acc
+
+
+def hexa(x):
+    return f"0x{x:x}" if x > 9 else str(x)
+
+
+def triple(R):
+    return f"({hexa(R[0])}, {hexa(R[1])}, {hexa(R[2])})"
+
+
+def point(A):
+    return "infinity" if A is None else f"affine {hexa(A[0])} {hexa(A[1])}"
+
+
+def good(name, comment, R, A, value, meaning, unfold=None):
+    """`good R A`, by the numbers: R computes to the triple `value`, A to `meaning`, and the
+    triple stands for the point (p384/lemmas/Twin.antt)."""
+    assert all(c < P for c in value)
+    if meaning is None:
+        assert value[0] == 0 and value[2] == 0 and value[1] != 0
+        proof = "((omega, omega, omega), (refl, refl, λ e. absurd (cc e)), _)"
+    else:
+        x, y = meaning
+        z = pow(value[2], -1, P)
+        assert value[2] != 0 and value[0] * z % P == x and value[1] * z % P == y
+        assert (y * y - x * x * x + 3 * x - B) % P == 0
+        proof = "((omega, omega, omega), (λ e. absurd (cc e), refl, refl), (omega, omega, refl))"
+    return [f"-- {comment}",
+            f"pub {name} : good {R} {A}"] + ([f"unfolding {unfold}"] if unfold else []) + [
+            f"{name} =",
+            f"    let V : ProjPoint = {triple(value)} in",
+            f"    let r : V ≡ {R} = refl in",
+            f"    let a : {point(meaning)} ≡ {A} = refl in",
+            f"    let g : good V ({point(meaning)}) = {proof} in",
+            f"    subst₂ (λ R A. good R A) r a g",
+            ""]
+
+
 def group_rcb():
     lines = HEADER + [
-        "from Rattle.p384spec.specs.P384 use Gx, Gy, affine, infinity, n, p",
-        "from Rattle.p384.specs.Rcb use proj_to_affine, rcb_window_mul",
+        "from Rattle.p384spec.specs.P384 use Gx, Gy, add, affine, double, fmul, infinity, n, p",
+        "from Rattle.p384.specs.Rcb use ProjPoint, proj_to_affine, rcb_add, rcb_double, rcb_window_mul",
+        "from Rattle.p384.specs.Lemmas.Twin use good",
         "from Prim.Native.Nat use ◌-◌",
-        "from std.Path use refl, ◌≡◌",
+        "from std.Path use refl, subst₂, ◌≡◌",
         "",
     ]
-    lines += theorem("base-order", "nG is the point at infinity: the last addition is (n − 1)G + G = −G + G",
+    lines += theorem("base-order", "nG is the point at infinity: n ends in the hex digit 3, so the last addition is "
+                     "(n − 3)G + 3G = −3G + 3G",
                      "proj_to_affine (rcb_window_mul n (Gx, Gy, 1)) ≡ infinity", "rcb_window_mul")
     lines += theorem("base-negative", "(n − 1)G is −G = (Gx, p − Gy)",
                      "proj_to_affine (rcb_window_mul (n - 1) (Gx, Gy, 1)) ≡ affine Gx (p - Gy)", "rcb_window_mul")
+    add, double = rcb_chain("rcb_add"), rcb_chain("rcb_double")
+    G, minus_G = (GX, GY), (GX, P - GY)
+    assert (N - 3) % 16 == 0 and affine_add(G, minus_G) is None
+    lines += [
+        "-- The theorems below state what `RcbLaws` (p384/lemmas/Twin.antt) asks of the formulas, on",
+        "-- given points: that the result has coordinates below p and stands for the twin's sum, the",
+        "-- point at infinity as (0 : Y : 0) with Y ≠ 0. `proj_to_affine`, which the two above use,",
+        "-- reads every triple with Z = 0 as the point at infinity, (0 : 0 : 0) included; these do not.",
+        "-- Each is proved by `refl` on the numbers written out, which the kernel computes, with `omega`",
+        "-- and `cc` for the bounds and for Y ≠ 0 or Z ≠ 0.",
+        "",
+    ]
+    lines += good("base-order-good", "nG by the formulas is (0 : Y : 0) with 0 < Y < p",
+                  "(rcb_window_mul n (Gx, Gy, 1))", "infinity", rcb_window(N, (GX, GY, 1)), None, "rcb_window_mul")
+    lines += good("add-inverse-good", "G + (−G) is (0 : Y : 0) with 0 < Y < p",
+                  "(rcb_add (Gx, Gy, 1) (Gx, p - Gy, 1))", "(add (affine Gx Gy) (affine Gx (p - Gy)))",
+                  add((GX, GY, 1), (GX, P - GY, 1)), None)
+    # Scaled representatives: (sx : sy : s) for (x, y), and (0 : c : 0) for the point at infinity.
+    s, t = P - 1, 2 ** 255 - 19
+    scaled = lambda A, k: (A[0] * k % P, A[1] * k % P, k)  # noqa: E731
+    text = lambda x, y, k: f"(fmul {k} {x}, fmul {k} {y}, {k})"  # noqa: E731
+    sG, tmG = text("Gx", "Gy", "(p - 1)"), text("Gx", "(p - Gy)", "(2 ^ 255 - 19)")
+    lines[lines.index("from Prim.Native.Nat use ◌-◌")] = "from Prim.Native.Nat use ◌-◌, ◌^◌"
+    lines += good("add-inverse-scaled-good", "the same, with G as (−Gx : −Gy : −1) and −G scaled by 2^255 − 19",
+                  f"(rcb_add {sG} {tmG})", "(add (affine Gx Gy) (affine Gx (p - Gy)))",
+                  add(scaled(G, s), scaled(minus_G, t)), None)
+    lines += good("add-identity-left-good", "(0 : −1 : 0) + G, with G as (−Gx : −Gy : −1), stands for G",
+                  f"(rcb_add (0, p - 1, 0) {sG})", "(add infinity (affine Gx Gy))",
+                  add((0, P - 1, 0), scaled(G, s)), G)
+    lines += good("add-identity-right-good", "G + (0 : 2^255 − 19 : 0), with G as (−Gx : −Gy : −1), stands for G",
+                  f"(rcb_add {sG} (0, 2 ^ 255 - 19, 0))", "(add (affine Gx Gy) infinity)",
+                  add(scaled(G, s), (0, t, 0)), G)
+    lines += good("add-identities-good", "(0 : −1 : 0) + (0 : 2^255 − 19 : 0) stands for the point at infinity",
+                  "(rcb_add (0, p - 1, 0) (0, 2 ^ 255 - 19, 0))", "(add infinity infinity)",
+                  add((0, P - 1, 0), (0, t, 0)), None)
+    lines += good("double-identity-good", "2 (0 : −1 : 0) stands for the point at infinity",
+                  "(rcb_double (0, p - 1, 0))", "(double infinity)", double((0, P - 1, 0)), None)
+    G2 = affine_add(G, G)
+    lines += good("add-distinct-good", "G + 2G, as (−Gx : −Gy : −1) and 2G scaled by 2^255 − 19, stands for 3G",
+                  f"(rcb_add {sG} {text(hexa(G2[0]), hexa(G2[1]), '(2 ^ 255 - 19)')})",
+                  f"(add (affine Gx Gy) (affine {hexa(G2[0])} {hexa(G2[1])}))",
+                  add(scaled(G, s), scaled(G2, t)), affine_add(G, G2))
+    # Doubling and adding a point to itself, on G, on a point with x = 0 and on Wycheproof tcId
+    # 585's point with y = 1, each scaled by 2^255 − 19.
+    y0 = pow(B, (P + 1) // 4, P)
+    x585 = int(next(t for t in vectors.wycheproof() if t["tcId"] == 585)["public"][2:98], 16)
+    assert y0 * y0 % P == B and (1 - x585 ** 3 + 3 * x585 - B) % P == 0
+    for label, what, A, xs, ys in [("G", "G", G, "Gx", "Gy"),
+                                   ("x0", "(0, √b), a point with x = 0,", (0, y0), "0", hexa(y0)),
+                                   ("y1", "Wycheproof tcId 585's point (x, 1)", (x585, 1), hexa(x585), "1")]:
+        R, Rt = scaled(A, t), text(xs, ys, "(2 ^ 255 - 19)")
+        Ap = f"(affine {xs} {ys})"
+        lines += good(f"double-good-{label}", f"2P by the doubling, for P = {what} scaled by 2^255 − 19",
+                      f"(rcb_double {Rt})", f"(double {Ap})", double(R), affine_add(A, A))
+        lines += good(f"self-add-good-{label}", "P + P by the addition, for the same P",
+                      f"(rcb_add {Rt} {Rt})", f"(add {Ap} {Ap})", add(R, R), affine_add(A, A))
+        lines += theorem(f"double-is-self-add-{label}", "the doubling and the addition give the same affine point",
+                         f"proj_to_affine (rcb_double {Rt}) ≡ proj_to_affine (rcb_add {Rt} {Rt})", "proj_to_affine")
     return write("Group.antt", lines, OUT_RCB)
 
 
