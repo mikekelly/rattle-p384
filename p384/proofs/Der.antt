@@ -1,0 +1,472 @@
+-- The twin's DER encoding of signatures (p384spec/specs/Ecdsa.antt) and its big-endian octet
+-- strings, as the proofs of src/der.rt use them. These lemmas cite no goal.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bool use eqb, eqb-eq-true_iff, leb, leb-eq-false_iff, leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use
+    drop, drop-drop, drop-eq-get_or-cons, drop-replicate, drop_left, drop_of_length-le, get_elem?,
+    get_elem?-eq-get_or, get_or, get_or-append_right, length, length-append, length-drop, replicate, set,
+    take, take_left, take_of_length-le
+from native.Nat use
+    add-mul-div_left, add-mul-mod_self_left, div-add-mod, div-eq_of_lt, div-lt_iff_lt-mul,
+    mod-eq_of_lt, mod-lt, mul-le-mul_left, mul_comm, one-le-pow, pow-le-pow_right, pow-suc, zero-div
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.p384spec.specs.P384 use i2os, os2i
+from Rattle.p384spec.specs.Ecdsa use
+    der_decode, der_int, der_int_contents, der_of_raw, der_signature, raw_signature, same, strip
+from Rattle.p384.crate.proofs.Bytes use i2os-mod, i2os-split
+
+pub bool-cases : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+bool-cases true = inl refl
+bool-cases false = inr refl
+
+-- The element that an index gives, as `get_or` names it.
+pub elem-get_or : (l : List ℕ) (k : ℕ) {v : ℕ} → get_elem? l k ≡ some v → get_or l k 0 ≡ v
+elem-get_or l k {v} e =
+    let b : k < length l = at_bound l k e in
+    let s : get_elem? l k ≡ some (get_or l k 0) = get_elem?-eq-get_or l 0 b in
+    cc (s, e)
+
+-- Octets: each element below 256, as `ranges` states it of a [u8].
+abbrev pub Items : List ℕ → Type 0
+Items l = (i v : ℕ) → get_elem? l i ≡ some v → v < 256
+
+-- ---- Big-endian octet strings
+
+pub i2os-length : (n x : ℕ) → length (i2os n x) ≡ n
+i2os-length zero x = refl
+i2os-length (suc n) x = ap suc (i2os-length n x)
+
+-- The number of octets is below 256 to the number of octets.
+pub os2i-lt : (l : List ℕ) → Items l → os2i l < 256 ^ length l
+os2i-lt [] h = omega
+os2i-lt (b ∷ l) h =
+    let P = 256 ^ length l in
+    let hb : b < 256 = h 0 b refl in
+    let ht : os2i l < P = os2i-lt l (λ i v e. h (suc i) v e) in
+    let u : os2i (b ∷ l) ≡ b * P + os2i l = refl in
+    let e : 256 ^ length (b ∷ l) ≡ P * 256 = pow-suc 256 (length l) in
+    let m : P * b ≤ P * 255 = mul-le-mul_left P (omega only (hb)) in
+    let c : b * P ≡ P * b = mul_comm b P in
+    omega only (u, e, m, ht, c)
+
+-- The n octets of a number below 256^n stand for it.
+pub os2i-i2os : (n x : ℕ) → x < 256 ^ n → os2i (i2os n x) ≡ x
+os2i-i2os zero x h =
+    let u : os2i (i2os zero x) ≡ 0 = refl in
+    let e : 256 ^ zero ≡ 1 = refl in
+    let z : 0 ≡ x = omega only (h, e) in
+    u ∙ z
+os2i-i2os (suc n) x h =
+    let P = 256 ^ n in
+    let pos : 0 < P = one-le-pow n 256 omega in
+    let e : 256 ^ suc n ≡ P * 256 = pow-suc 256 n in
+    let h2 : x < 256 * P = omega only (h, e) in
+    let qlt : x / P < 256 = (div-lt_iff_lt-mul pos).1 h2 in
+    let qm : x / P % 256 ≡ x / P = mod-eq_of_lt qlt in
+    let li : length (i2os n x) ≡ n = i2os-length n x in
+    let ri : os2i (i2os n x) ≡ x % P = ap os2i (i2os-mod n x) ∙ os2i-i2os n (x % P) (mod-lt x pos) in
+    let dm : P * (x / P) + x % P ≡ x = div-add-mod x P in
+    let c : x / P * P ≡ P * (x / P) = mul_comm (x / P) P in
+    let u : os2i (i2os (suc n) x) ≡ x / P % 256 * 256 ^ length (i2os n x) + os2i (i2os n x) = refl in
+    let u2 : os2i (i2os (suc n) x) ≡ x / P * P + x % P =
+        u ∙ ap₂ (λ k t. x / P % 256 * 256 ^ k + t) li ri ∙ ap (λ v. v * P + x % P) qm in
+    let fin : x / P * P + x % P ≡ x = omega only (c, dm) in
+    u2 ∙ fin
+
+-- Octets are the octets of their number.
+pub i2os-os2i : (l : List ℕ) → Items l → i2os (length l) (os2i l) ≡ l
+i2os-os2i [] h = refl
+i2os-os2i (b ∷ l) h =
+    let P = 256 ^ length l in
+    let pos : 0 < P = one-le-pow (length l) 256 omega in
+    let hb : b < 256 = h 0 b refl in
+    let hl : Items l = λ i v e. h (suc i) v e in
+    let ht : os2i l < P = os2i-lt l hl in
+    let X = b * P + os2i l in
+    let c : b * P ≡ P * b = mul_comm b P in
+    let xe : X ≡ os2i l + P * b = omega only (c) in
+    let zb : zero + b ≡ b = omega in
+    let dX : X / P ≡ b =
+        ap (λ v. v / P) xe ∙ add-mul-div_left (os2i l) b pos ∙ ap (λ v. v + b) (div-eq_of_lt ht) ∙ zb in
+    let mX : X % P ≡ os2i l = ap (λ v. v % P) xe ∙ add-mul-mod_self_left (os2i l) P b ∙ mod-eq_of_lt ht in
+    let head : X / P % 256 ≡ b = ap (λ v. v % 256) dX ∙ mod-eq_of_lt hb in
+    let tail : i2os (length l) X ≡ l = i2os-mod (length l) X ∙ ap (i2os (length l)) mX ∙ i2os-os2i l hl in
+    ap₂ (λ a t. a ∷ t) head tail
+
+-- ---- The contents of an INTEGER
+
+pub strip-length : (l : List ℕ) → length (strip l) ≤ length l
+strip-length [] = omega
+strip-length (m ∷ ms) =
+    let ih = strip-length ms in
+    let lm : length (m ∷ ms) ≡ suc (length ms) = refl in
+    elim (bool-cases (eqb m 0)) [
+      inl z ↦
+        let s : length (strip (m ∷ ms)) ≡ length (strip ms) = ap (λ c. length (cond c (strip ms) (m ∷ ms))) z in
+        omega only (s, ih, lm)
+    | inr nz ↦
+        let s : length (strip (m ∷ ms)) ≡ length (m ∷ ms) = ap (λ c. length (cond c (strip ms) (m ∷ ms))) nz in
+        omega only (s)
+    ]
+
+-- A zero octet at i is stripped.
+pub strip-skip : (l : List ℕ) (i : ℕ) → i < length l → get_or l i 0 ≡ 0 → strip (drop i l) ≡ strip (drop (suc i) l)
+strip-skip l i h z =
+    let d : drop i l ≡ get_or l i 0 ∷ drop (suc i) l = drop-eq-get_or-cons l i 0 h in
+    let d0 : drop i l ≡ 0 ∷ drop (suc i) l = d ∙ ap (λ v. v ∷ drop (suc i) l) z in
+    ap strip d0
+
+-- der_int_contents after its `let`: of the octets m left by strip.
+abbrev pub dic-of : List ℕ → List ℕ
+dic-of m = cond (eqb (length m) 0) [ 0 ] (cond (leb 128 (get_or m 0 0)) (0 ∷ m) m)
+
+pub dic-of-length : (m : List ℕ) → length m ≤ 48 → (1 ≤ length (dic-of m)) × (length (dic-of m) ≤ 49)
+dic-of-length [] h =
+    let e : length (dic-of []) ≡ 1 = refl in
+    (omega only (e), omega only (e))
+dic-of-length (c ∷ t) h =
+    let lt : length (c ∷ t) ≡ suc (length t) = refl in
+    let ne : eqb (suc (length t)) 0 ≡ false = grind in
+    let dc : dic-of (c ∷ t) ≡ cond (leb 128 c) (0 ∷ c ∷ t) (c ∷ t) =
+        ap (λ b. cond b [ 0 ] (cond (leb 128 c) (0 ∷ c ∷ t) (c ∷ t))) ne in
+    elim (bool-cases (leb 128 c)) [
+      inl p ↦
+        let e : length (dic-of (c ∷ t)) ≡ suc (suc (length t)) = ap length (dc ∙ ap (λ b. cond b (0 ∷ c ∷ t) (c ∷ t)) p) in
+        (omega only (e), omega only (e, h, lt))
+    | inr q ↦
+        let e : length (dic-of (c ∷ t)) ≡ suc (length t) = ap length (dc ∙ ap (λ b. cond b (0 ∷ c ∷ t) (c ∷ t)) q) in
+        (omega only (e), omega only (e, h, lt))
+    ]
+
+-- An INTEGER's contents have 1 to 49 octets.
+pub dic-length : (y : ℕ) → (1 ≤ length (der_int_contents y)) × (length (der_int_contents y) ≤ 49)
+dic-length y =
+    let a = strip-length (i2os 48 y) in
+    let b = i2os-length 48 y in
+    dic-of-length (strip (i2os 48 y)) (omega only (a, b))
+
+-- The contents of the INTEGER of the 48 octets x, from the first octet i that DER keeps: the
+-- first that is not 0, or the last.
+pub dic-at : (x : List ℕ) (i : ℕ) → length x ≡ 48 → Items x → i ≤ 47
+    → strip x ≡ strip (drop i x) → (i ≡ 47) ⊎ (get_or x i 0 ≢ 0)
+    → der_int_contents (os2i x) ≡ cond (leb 128 (get_or x i 0)) (0 ∷ drop i x) (drop i x)
+dic-at x i lx hx hi hs stop =
+    let rt : i2os 48 (os2i x) ≡ x = ap (λ k. i2os k (os2i x)) (sym lx) ∙ i2os-os2i x hx in
+    let c = get_or x i 0 in
+    let t = drop (suc i) x in
+    let d : drop i x ≡ c ∷ t = drop-eq-get_or-cons x i 0 (omega only (lx, hi)) in
+    let e0 : der_int_contents (os2i x) ≡ dic-of (strip (drop i x)) = ap (λ l. dic-of (strip l)) rt ∙ ap dic-of hs in
+    elim (bool-cases (eqb c 0)) [
+      inl z ↦
+        let cz : c ≡ 0 = (eqb-eq-true_iff c 0).0 z in
+        let i47 : i ≡ 47 = elim stop [ inl e ↦ e | inr ne ↦ absurd (ne cz) ] in
+        let tn : t ≡ [] = drop_of_length-le x {i = suc i} (omega only (lx, i47)) in
+        let dd : drop i x ≡ 0 ∷ [] = d ∙ ap₂ (λ a b. a ∷ b) cz tn in
+        let lhs : der_int_contents (os2i x) ≡ 0 ∷ [] = e0 ∙ ap (λ l. dic-of (strip l)) dd in
+        let rhs : cond (leb 128 c) (0 ∷ drop i x) (drop i x) ≡ 0 ∷ [] =
+            ap (λ v. cond (leb 128 v) (0 ∷ drop i x) (drop i x)) cz ∙ dd in
+        lhs ∙ sym rhs
+    | inr nz ↦
+        let sc : strip (c ∷ t) ≡ c ∷ t = ap (λ b. cond b (strip t) (c ∷ t)) nz in
+        let ne : eqb (suc (length t)) 0 ≡ false = grind in
+        let dc : dic-of (c ∷ t) ≡ cond (leb 128 c) (0 ∷ c ∷ t) (c ∷ t) =
+            ap (λ b. cond b [ 0 ] (cond (leb 128 c) (0 ∷ c ∷ t) (c ∷ t))) ne in
+        let lhs : der_int_contents (os2i x) ≡ cond (leb 128 c) (0 ∷ c ∷ t) (c ∷ t) =
+            e0 ∙ ap (λ l. dic-of (strip l)) d ∙ ap dic-of sc ∙ dc in
+        let rhs : cond (leb 128 c) (0 ∷ drop i x) (drop i x) ≡ cond (leb 128 c) (0 ∷ c ∷ t) (c ∷ t) =
+            ap (λ l. cond (leb 128 c) (0 ∷ l) l) d in
+        lhs ∙ sym rhs
+    ]
+
+-- ---- The SEQUENCE
+
+-- Octet 3 is the length of r's contents, octet 5 + that the length of s's.
+pub sig-at3 : (r s : ℕ) → get_or (der_signature r s) 3 0 ≡ length (der_int_contents r)
+sig-at3 r s = refl
+
+pub sig-at5 : (r s : ℕ) → get_or (der_signature r s) (5 + length (der_int_contents r)) 0 ≡ length (der_int_contents s)
+sig-at5 r s =
+    let C = der_int_contents r in
+    let H = 48 ∷ length (der_int r ++ der_int s) ∷ 2 ∷ length C ∷ C in
+    let split : der_signature r s ≡ H ++ der_int s = refl in
+    let lh0 : length H ≡ suc (suc (suc (suc (length C)))) = refl in
+    let lh : length H ≡ 4 + length C = omega only (lh0) in
+    let g : get_or (H ++ der_int s) (5 + length C) 0 ≡ get_or (der_int s) (5 + length C - length H) 0 =
+        get_or-append_right H (der_int s) 0 (5 + length C) (omega only (lh)) in
+    let k : 5 + length C - length H ≡ 1 = omega only (lh) in
+    ap (λ l. get_or l (5 + length C) 0) split ∙ g ∙ ap (λ j. get_or (der_int s) j 0) k
+
+pub sig-length : (r s : ℕ) → length (der_signature r s) ≡ 6 + length (der_int_contents r) + length (der_int_contents s)
+sig-length r s =
+    let a : length (der_int r ++ der_int s) ≡ length (der_int r) + length (der_int s) = length-append (der_int r) (der_int s) in
+    let lr : length (der_int r) ≡ suc (suc (length (der_int_contents r))) = refl in
+    let ls : length (der_int s) ≡ suc (suc (length (der_int_contents s))) = refl in
+    let l0 : length (der_signature r s) ≡ suc (suc (length (der_int r ++ der_int s))) = refl in
+    omega only (a, lr, ls, l0)
+
+-- ---- same
+
+and-true : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+and-true true true h = (refl, refl)
+and-true true false h = absurd (grind h)
+and-true false b h = absurd (grind h)
+
+pub same-eq : (a b : List ℕ) → same a b ≡ true → a ≡ b
+same-eq [] [] h = refl
+same-eq [] (y ∷ ys) h = absurd (grind h)
+same-eq (x ∷ xs) [] h = absurd (grind h)
+same-eq (x ∷ xs) (y ∷ ys) h =
+    let both = and-true (eqb x y) (same xs ys) h in
+    ap₂ (λ u v. u ∷ v) ((eqb-eq-true_iff x y).0 both.0) (same-eq xs ys both.1)
+
+pub same-refl : (a : List ℕ) → same a a ≡ true
+same-refl [] = refl
+same-refl (x ∷ xs) =
+    let e : eqb x x ≡ true = (eqb-eq-true_iff x x).1 refl in
+    ap₂ (λ u v. u && v) e (same-refl xs)
+
+-- ---- der_decode
+
+-- The numbers that der_decode reads, where DER puts them.
+abbrev pub dd-lr : List ℕ → ℕ
+dd-lr S = get_or S 3 0
+
+abbrev pub dd-r : List ℕ → ℕ
+dd-r S = os2i (take (dd-lr S) (drop 4 S))
+
+abbrev pub dd-ls : List ℕ → ℕ
+dd-ls S = get_or S (5 + dd-lr S) 0
+
+abbrev pub dd-s : List ℕ → ℕ
+dd-s S = os2i (take (dd-ls S) (drop (6 + dd-lr S) S))
+
+cond-false3 : {X : Option (ℕ × ℕ)} (a b : Bool) → cond (a && b && false) X none ≡ none
+cond-false3 true true = refl
+cond-false3 true false = refl
+cond-false3 false true = refl
+cond-false3 false false = refl
+
+cond-false2 : {X : Option (ℕ × ℕ)} (a c : Bool) → cond (a && false && c) X none ≡ none
+cond-false2 true true = refl
+cond-false2 true false = refl
+cond-false2 false true = refl
+cond-false2 false false = refl
+
+-- S is rejected if it is not the encoding of the numbers read from it.
+pub dd-none : (S : List ℕ) → (der_signature (dd-r S) (dd-s S) ≡ S → ⊥) → der_decode S ≡ none
+dd-none S h =
+    let A = der_signature (dd-r S) (dd-s S) in
+    let a = ltb (dd-r S) (256 ^ 48) in
+    let b = ltb (dd-s S) (256 ^ 48) in
+    elim (bool-cases (same A S)) [
+      inl t ↦ absurd (h (same-eq A S t))
+    | inr f ↦ ap (λ v. cond (a && b && v) (some (dd-r S, dd-s S)) none) f ∙ cond-false3 a b
+    ]
+
+-- So is S if a number read from it is not below 256^48.
+pub dd-none-r : (S : List ℕ) → 256 ^ 48 ≤ dd-r S → der_decode S ≡ none
+dd-none-r S h =
+    let a : ltb (dd-r S) (256 ^ 48) ≡ false = (ltb-eq-false_iff (dd-r S) (256 ^ 48)).1 h in
+    ap (λ v. cond (v && ltb (dd-s S) (256 ^ 48) && same (der_signature (dd-r S) (dd-s S)) S) (some (dd-r S, dd-s S)) none) a
+
+pub dd-none-s : (S : List ℕ) → 256 ^ 48 ≤ dd-s S → der_decode S ≡ none
+dd-none-s S h =
+    let a = ltb (dd-r S) (256 ^ 48) in
+    let c = same (der_signature (dd-r S) (dd-s S)) S in
+    let b : ltb (dd-s S) (256 ^ 48) ≡ false = (ltb-eq-false_iff (dd-s S) (256 ^ 48)).1 h in
+    ap (λ v. cond (a && v && c) (some (dd-r S, dd-s S)) none) b ∙ cond-false2 a c
+
+-- And it is accepted, with the numbers read from it, if it is their encoding.
+pub dd-some : (S : List ℕ) → dd-r S < 256 ^ 48 → dd-s S < 256 ^ 48 → der_signature (dd-r S) (dd-s S) ≡ S
+    → der_decode S ≡ some (dd-r S, dd-s S)
+dd-some S hr hs e =
+    let A = der_signature (dd-r S) (dd-s S) in
+    let X = some (dd-r S, dd-s S) in
+    let a : ltb (dd-r S) (256 ^ 48) ≡ true = (ltb-eq-true_iff (dd-r S) (256 ^ 48)).1 hr in
+    let b : ltb (dd-s S) (256 ^ 48) ≡ true = (ltb-eq-true_iff (dd-s S) (256 ^ 48)).1 hs in
+    let c : same A S ≡ true = ap (same A) (sym e) ∙ same-refl A in
+    ap (λ v. cond (v && ltb (dd-s S) (256 ^ 48) && same A S) X none) a
+    ∙ ap (λ v. cond (true && v && same A S) X none) b
+    ∙ ap (λ v. cond (true && true && v) X none) c
+
+-- What an accepted S says of where DER puts the lengths.
+pub dd-shape : (S : List ℕ) → der_signature (dd-r S) (dd-s S) ≡ S
+    → (1 ≤ dd-lr S) × (dd-lr S ≤ 49) × (1 ≤ dd-ls S) × (dd-ls S ≤ 49) × (length S ≡ 6 + dd-lr S + dd-ls S)
+dd-shape S e =
+    let r = dd-r S in
+    let s = dd-s S in
+    let A = der_signature r s in
+    let la = length (der_int_contents r) in
+    let lb = length (der_int_contents s) in
+    let e3 : dd-lr S ≡ la = ap (λ l. get_or l 3 0) (sym e) ∙ sig-at3 r s in
+    let e5 : dd-ls S ≡ lb =
+        ap (λ l. get_or l (5 + dd-lr S) 0) (sym e) ∙ ap (λ k. get_or A (5 + k) 0) e3 ∙ sig-at5 r s in
+    let el : length S ≡ 6 + la + lb = ap length (sym e) ∙ sig-length r s in
+    let ba = dic-length r in
+    let bb = dic-length s in
+    (omega only (e3, ba), omega only (e3, ba), omega only (e5, bb), omega only (e5, bb), omega only (el, e3, e5))
+
+-- ---- Writing the encoding
+
+-- The octets of 0.
+pub i2os-zero : (k : ℕ) → i2os k 0 ≡ replicate k 0
+unfolding replicate
+i2os-zero zero = refl
+i2os-zero (suc k) =
+    let h : 0 / 256 ^ k % 256 ≡ 0 = ap (λ v. v % 256) (zero-div (256 ^ k)) in
+    ap₂ (λ a t. a ∷ t) h (i2os-zero k)
+
+-- The 48 octets of the number of k + |l| = 48 octets l are k zeros, then l.
+pub get-int-pad : (k : ℕ) (l : List ℕ) → Items l → k + length l ≡ 48
+    → (i2os 48 (os2i l) ≡ replicate k 0 ++ l) × (os2i l < 256 ^ 48)
+get-int-pad k l hl e =
+    let lt : os2i l < 256 ^ length l = os2i-lt l hl in
+    let pos : 0 < 256 = omega in
+    let le : 256 ^ length l ≤ 256 ^ 48 = pow-le-pow_right pos {i = length l} {j = 48} (omega only (e)) in
+    let sp : i2os (k + length l) (os2i l) ≡ i2os k (os2i l / 256 ^ length l) ++ i2os (length l) (os2i l) =
+        i2os-split k (length l) (os2i l) in
+    let q : i2os k (os2i l / 256 ^ length l) ≡ replicate k 0 = ap (i2os k) (div-eq_of_lt lt) ∙ i2os-zero k in
+    let v : i2os 48 (os2i l) ≡ replicate k 0 ++ l =
+        ap (λ n. i2os n (os2i l)) (sym e) ∙ sp ∙ ap₂ (λ a t. a ++ t) q (i2os-os2i l hl) in
+    (v, omega only (lt, le))
+
+-- The INTEGER as put_int writes it, after a 00 (pad1) or not (pad0): 02, the length, the
+-- octets; past them, `dst` as it was.
+pub put-pad1 : (D K : List ℕ) (len : ℕ) → 3 ≤ length D
+    → (take 3 (set (set (set D 0 2) 1 len) 2 0) ++ K) ++ drop (3 + length K) (set (set (set D 0 2) 1 len) 2 0)
+      ≡ (2 ∷ len ∷ 0 ∷ K) ++ drop (3 + length K) D
+put-pad1 [] K len h = absurd (omega only (h))
+put-pad1 (a ∷ []) K len h = absurd (omega only (h))
+put-pad1 (a ∷ b ∷ []) K len h = absurd (omega only (h))
+put-pad1 (a ∷ b ∷ c ∷ R) K len h =
+    let e1 : drop (3 + length K) (2 ∷ len ∷ 0 ∷ R) ≡ drop (length K) R = sym (drop-drop (length K) 3 (2 ∷ len ∷ 0 ∷ R)) in
+    let e2 : drop (3 + length K) (a ∷ b ∷ c ∷ R) ≡ drop (length K) R = sym (drop-drop (length K) 3 (a ∷ b ∷ c ∷ R)) in
+    ap (λ t. (2 ∷ len ∷ 0 ∷ K) ++ t) (e1 ∙ sym e2)
+
+pub put-pad0 : (D K : List ℕ) (len : ℕ) → 3 ≤ length D → 1 ≤ length K
+    → (take 2 (set (set (set D 0 2) 1 len) 2 0) ++ K) ++ drop (2 + length K) (set (set (set D 0 2) 1 len) 2 0)
+      ≡ (2 ∷ len ∷ K) ++ drop (2 + length K) D
+put-pad0 [] K len h k1 = absurd (omega only (h))
+put-pad0 (a ∷ []) K len h k1 = absurd (omega only (h))
+put-pad0 (a ∷ b ∷ []) K len h k1 = absurd (omega only (h))
+put-pad0 (a ∷ b ∷ c ∷ R) [] len h k1 = absurd (omega only (k1))
+put-pad0 (a ∷ b ∷ c ∷ R) (k ∷ K) len h k1 =
+    let e1 : drop (2 + length (k ∷ K)) (2 ∷ len ∷ 0 ∷ R) ≡ drop (length K) R =
+        sym (drop-drop (length (k ∷ K)) 2 (2 ∷ len ∷ 0 ∷ R)) in
+    let e2 : drop (2 + length (k ∷ K)) (a ∷ b ∷ c ∷ R) ≡ drop (length K) R =
+        sym (drop-drop (length (k ∷ K)) 2 (a ∷ b ∷ c ∷ R)) in
+    ap (λ t. (2 ∷ len ∷ k ∷ K) ++ t) (e1 ∙ sym e2)
+
+-- The SEQUENCE as encode writes it: 30 at 0, r's INTEGER from 2, s's after it, and its
+-- length at 1, in 104 zeros.
+pub enc-shape : (DR DS N1 N2 B1 B2 P0 P1 : List ℕ) (a b : ℕ) → a ≡ length DR → b ≡ length DS
+    → P0 ≡ drop 2 (set (replicate 104 0) 0 48) → B1 ≡ take 2 (set (replicate 104 0) 0 48) ++ N1 → N1 ≡ DR ++ drop a P0
+    → P1 ≡ drop (2 + a) B1 → B2 ≡ take (2 + a) B1 ++ N2 → N2 ≡ DS ++ drop b P1
+    → set B2 1 (a + b) ≡ (48 ∷ (a + b) ∷ (DR ++ DS)) ++ replicate (104 - (a + b + 2)) 0
+unfolding replicate
+enc-shape DR DS N1 N2 B1 B2 P0 P1 a b ea eb p0 b1 n1 p1 b2 n2 =
+    let t2 : take 2 (set (replicate 104 0) 0 48) ≡ 48 ∷ 0 ∷ [] = refl in
+    let d2 : drop 2 (set (replicate 104 0) 0 48) ≡ replicate 102 0 = refl in
+    let Z1 = replicate (102 - a) 0 in
+    let n1' : N1 ≡ DR ++ Z1 = n1 ∙ ap (λ l. DR ++ drop a l) (p0 ∙ d2) ∙ ap (λ l. DR ++ l) (drop-replicate a 102 0) in
+    let H = 48 ∷ 0 ∷ DR in
+    let b1' : B1 ≡ H ++ Z1 = b1 ∙ ap (λ l. take 2 (set (replicate 104 0) 0 48) ++ l) n1' ∙ ap (λ l. l ++ (DR ++ Z1)) t2 in
+    let lH0 : length H ≡ suc (suc (length DR)) = refl in
+    let lH : 2 + a ≡ length H = omega only (ea, lH0) in
+    let tk : take (2 + a) B1 ≡ H = ap (take (2 + a)) b1' ∙ ap (λ k. take k (H ++ Z1)) lH ∙ take_left H Z1 in
+    let dk : drop (2 + a) B1 ≡ Z1 = ap (drop (2 + a)) b1' ∙ ap (λ k. drop k (H ++ Z1)) lH ∙ drop_left H Z1 in
+    let Z2 = replicate (102 - a - b) 0 in
+    let n2' : N2 ≡ DS ++ Z2 = n2 ∙ ap (λ l. DS ++ drop b l) (p1 ∙ dk) ∙ ap (λ l. DS ++ l) (drop-replicate b (102 - a) 0) in
+    let b2' : B2 ≡ H ++ (DS ++ Z2) = b2 ∙ ap₂ (λ u v. u ++ v) tk n2' in
+    let z : 102 - a - b ≡ 104 - (a + b + 2) = omega in
+    let s : set B2 1 (a + b) ≡ 48 ∷ (a + b) ∷ (DR ++ (DS ++ Z2)) = ap (λ l. set l 1 (a + b)) b2' in
+    s ∙ ap (λ l. 48 ∷ (a + b) ∷ l) (sym (append_assoc DR DS Z2)) ∙ ap (λ k. 48 ∷ (a + b) ∷ ((DR ++ DS) ++ replicate k 0)) z
+
+-- ---- Decoding
+
+-- The encoding of 96 octets r ‖ s of numbers below 256^48.
+pub cand-enc : (R Sv : ℕ) → R < 256 ^ 48 → Sv < 256 ^ 48 → der_of_raw (i2os 48 R ++ i2os 48 Sv) ≡ der_signature R Sv
+cand-enc R Sv hr hs =
+    let L : length (i2os 48 R) ≡ 48 = i2os-length 48 R in
+    let t : take 48 (i2os 48 R ++ i2os 48 Sv) ≡ i2os 48 R =
+        ap (λ k. take k (i2os 48 R ++ i2os 48 Sv)) (sym L) ∙ take_left (i2os 48 R) (i2os 48 Sv) in
+    let d : drop 48 (i2os 48 R ++ i2os 48 Sv) ≡ i2os 48 Sv =
+        ap (λ k. drop k (i2os 48 R ++ i2os 48 Sv)) (sym L) ∙ drop_left (i2os 48 R) (i2os 48 Sv) in
+    ap₂ (λ u v. der_signature (os2i u) (os2i v)) t d ∙ ap₂ der_signature (os2i-i2os 48 R hr) (os2i-i2os 48 Sv hs)
+
+-- What decode has once it has read both INTEGERs into r ‖ s: their numbers are those that
+-- der_decode reads, and r ‖ s is their raw signature, which encodes to their DER.
+pub dec-core : (S rb sb cr cs cand : List ℕ) (lr ls : ℕ) → dd-lr S ≡ lr → dd-ls S ≡ ls → length S ≡ lr + ls + 6
+    → rb ≡ take lr (drop 4 S) → sb ≡ drop (lr + 6) S
+    → cr ≡ i2os 48 (os2i rb) → os2i rb < 256 ^ 48 → cs ≡ i2os 48 (os2i sb) → os2i sb < 256 ^ 48 → cand ≡ cr ++ cs
+    → (der_of_raw cand ≡ der_signature (dd-r S) (dd-s S)) × (cand ≡ raw_signature (dd-r S) (dd-s S))
+      × (dd-r S < 256 ^ 48) × (dd-s S < 256 ^ 48)
+dec-core S rb sb cr cs cand lr ls e3 e5 el erb esb ecr hr ecs hs ec =
+    let er : dd-r S ≡ os2i rb = ap (λ k. os2i (take k (drop 4 S))) e3 ∙ ap os2i (sym erb) in
+    let ld : length (drop (lr + 6) S) ≡ ls = length-drop (lr + 6) S ∙ omega only (el) in
+    let j : 6 + dd-lr S ≡ lr + 6 = omega only (e3) in
+    let es : dd-s S ≡ os2i sb =
+        ap₂ (λ k m. os2i (take k (drop m S))) e5 j
+        ∙ ap os2i (take_of_length-le (drop (lr + 6) S) {i = ls} (omega only (ld))) ∙ ap os2i (sym esb) in
+    let hr2 : dd-r S < 256 ^ 48 = omega only (er, hr) in
+    let hs2 : dd-s S < 256 ^ 48 = omega only (es, hs) in
+    let craw : cand ≡ raw_signature (dd-r S) (dd-s S) =
+        ec ∙ ap₂ (λ u v. u ++ v) (ecr ∙ ap (i2os 48) (sym er)) (ecs ∙ ap (i2os 48) (sym es)) in
+    let enc : der_of_raw cand ≡ der_signature (dd-r S) (dd-s S) = ap der_of_raw craw ∙ cand-enc (dd-r S) (dd-s S) hr2 hs2 in
+    (enc, craw, hr2, hs2)
+
+-- ---- Small steps
+
+pub rep0 : (t : List ℕ) → replicate 0 0 ++ t ≡ t
+unfolding replicate
+rep0 t = refl
+
+pub set-mid : (a : List ℕ) (c v : ℕ) (t : List ℕ) → set (a ++ c ∷ t) (length a) v ≡ a ++ v ∷ t
+set-mid [] c v t = refl
+set-mid (x ∷ a) c v t = ap (λ l. x ∷ l) (set-mid a c v t)
+
+-- put_int's result: the INTEGER of x, after `dst`'s first octets are written.
+pub put-int-shape : (x D kept : List ℕ) (i c pad len : ℕ) (W : List ℕ)
+    → length x ≡ 48 → Items x → i ≤ 47 → strip x ≡ strip (drop i x) → (i ≡ 47) ⊎ (get_or x i 0 ≢ 0)
+    → kept ≡ drop i x → get_or x i 0 ≡ c → 51 ≤ length D
+    → ((128 ≤ c) × (pad ≡ 1)) ⊎ ((c < 128) × (pad ≡ 0)) → len ≡ pad + (48 - i)
+    → W ≡ (take (2 + pad) (set (set (set D 0 2) 1 len) 2 0) ++ kept) ++ drop (2 + pad + length kept) (set (set (set D 0 2) 1 len) 2 0)
+    → (W ≡ der_int (os2i x) ++ drop (len + 2) D) × (len + 2 ≡ length (der_int (os2i x)))
+put-int-shape x D kept i c pad len W lx hx hi hs stop ke cx lD pc el ew =
+    let D3 = set (set (set D 0 2) 1 len) 2 0 in
+    let dic = dic-at x i lx hx hi hs stop in
+    let lk : length kept ≡ 48 - i = ap length ke ∙ length-drop i x ∙ ap (λ n. n - i) lx in
+    elim pc [
+      inl p ↦
+        let lb : leb 128 (get_or x i 0) ≡ true = (leb-eq-true_iff 128 (get_or x i 0)).1 (omega only (p.0, cx)) in
+        let C : der_int_contents (os2i x) ≡ 0 ∷ kept =
+            dic ∙ ap (λ b. cond b (0 ∷ drop i x) (drop i x)) lb ∙ ap (λ l. 0 ∷ l) (sym ke) in
+        let L0 : length (0 ∷ kept) ≡ suc (length kept) = refl in
+        let L : length (0 ∷ kept) ≡ len = omega only (L0, lk, el, p.1, hi) in
+        let T : der_int (os2i x) ≡ 2 ∷ len ∷ 0 ∷ kept = ap (λ d. 2 ∷ length d ∷ d) C ∙ ap (λ m. 2 ∷ m ∷ 0 ∷ kept) L in
+        let w1 : W ≡ (take 3 D3 ++ kept) ++ drop (3 + length kept) D3 =
+            ew ∙ ap (λ q. (take (2 + q) D3 ++ kept) ++ drop (2 + q + length kept) D3) p.1 in
+        let pp = put-pad1 D kept len (omega only (lD)) in
+        let k : 3 + length kept ≡ len + 2 = omega only (lk, el, p.1, hi) in
+        let LT0 : length (2 ∷ len ∷ 0 ∷ kept) ≡ suc (suc (suc (length kept))) = refl in
+        let LT : length (der_int (os2i x)) ≡ suc (suc (suc (length kept))) = ap length T ∙ LT0 in
+        (w1 ∙ pp ∙ ap₂ (λ h m. h ++ drop m D) (sym T) k, omega only (LT, lk, el, p.1, hi))
+    | inr p ↦
+        let lb : leb 128 (get_or x i 0) ≡ false = (leb-eq-false_iff 128 (get_or x i 0)).1 (omega only (p.0, cx)) in
+        let C : der_int_contents (os2i x) ≡ kept = dic ∙ ap (λ b. cond b (0 ∷ drop i x) (drop i x)) lb ∙ sym ke in
+        let L : length kept ≡ len = omega only (lk, el, p.1, hi) in
+        let T : der_int (os2i x) ≡ 2 ∷ len ∷ kept = ap (λ d. 2 ∷ length d ∷ d) C ∙ ap (λ m. 2 ∷ m ∷ kept) L in
+        let w1 : W ≡ (take 2 D3 ++ kept) ++ drop (2 + length kept) D3 =
+            ew ∙ ap (λ q. (take (2 + q) D3 ++ kept) ++ drop (2 + q + length kept) D3) p.1 in
+        let pp = put-pad0 D kept len (omega only (lD)) (omega only (lk, hi)) in
+        let k : 2 + length kept ≡ len + 2 = omega only (lk, el, p.1, hi) in
+        let LT0 : length (2 ∷ len ∷ kept) ≡ suc (suc (length kept)) = refl in
+        let LT : length (der_int (os2i x)) ≡ suc (suc (length kept)) = ap length T ∙ LT0 in
+        (w1 ∙ pp ∙ ap₂ (λ h m. h ++ drop m D) (sym T) k, omega only (LT, lk, el, p.1, hi))
+    ]

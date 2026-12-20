@@ -1,0 +1,152 @@
+// Written for rattle-p384. `copy_into` is rattle-ed448's (ed448/src/bytes.rt), unchanged.
+
+//! The DER encoding of an ECDSA signature, Ecdsa-Sig-Value (RFC 3279 §2.2.3): a SEQUENCE of
+//! two INTEGERs, r and s, by X.690's rules for DER. `encode` turns the 96 octets r ‖ s into it;
+//! `decode` accepts exactly the encodings that `encode` makes (the twin's `der_decode`), and so
+//! rejects BER's other forms. The input is public, so the code branches on it.
+
+ghost { use Rattle.p384spec.specs.Ecdsa as ecdsa };
+ghost { use Rattle.p384spec.specs.P384 as twin };
+ghost { from native.List use get_or, replicate };
+ghost { from std.Option use none, some };
+
+/// Writes `src` over `dst` from index `at`.
+fn copy_into(dst: &mut [u8], at: usize, src: &[u8])
+    requires { at + length src.now ≤ length dst.old }
+    ensures { dst.new ≡ take at dst.old ++ src.now ++ drop (at + length src.now) dst.old }
+{
+    for i in 0usize..src.len() {
+        dst[at + i] = src[i]
+    }
+}
+
+/// The index of the first octet that DER keeps of the 48 octets of a number: the first that is
+/// not 0, or 47 if the first 47 are all 0.
+fn first(x: &[u8]) -> usize
+    requires { length x.now ≡ 48 }
+    ensures bound { result ≤ 47 }
+    ensures strip { ecdsa.strip x.now ≡ ecdsa.strip (drop result x.now) }
+    ensures stop { (result ≡ 47) ⊎ (get_or x.now result 0 ≢ 0) }
+{
+    let mut i: usize = 0usize;
+    while i < 47usize {
+        if x[i] != 0u8 {
+            return i;
+        }
+        i = i + 1usize;
+    }
+    i
+}
+
+/// Writes the INTEGER of the 48 big-endian octets `x` at the start of `dst`: 02, the length of
+/// the contents, then the contents, which are the octets from the first that DER keeps, after
+/// a 00 if that one is 128 or more. Returns how many octets it wrote.
+fn put_int(dst: &mut [u8], x: &[u8]) -> usize
+    requires x_length { length x.now ≡ 48 }
+    requires dst_length { 51 ≤ length dst.old }
+    ensures value { dst.new ≡ ecdsa.der_int (twin.os2i x.now) ++ drop result dst.old }
+    ensures length { result ≡ length (ecdsa.der_int (twin.os2i x.now)) }
+{
+    let i: usize = first(x);
+    let (_zeros, kept): (&[u8], &[u8]) = x.split_at(i);
+    let pad: usize = if kept[0] >= 128u8 { 1usize } else { 0usize };
+    let len: usize = pad + (48usize - i);
+    dst[0] = 2u8;
+    dst[1] = len as u8;
+    dst[2] = 0u8;
+    copy_into(dst, 2usize + pad, kept);
+    len + 2usize
+}
+
+/// The DER encoding of the signature r ‖ s, 48 big-endian octets each, written to the start of
+/// `out`, with zeros after it; returns its length, at most 104. r and s may be any numbers
+/// below 256^48.
+pub fn encode(sig: &[u8; 96], out: &mut [u8; 104]) -> usize
+    ensures length { result ≡ length (ecdsa.der_of_raw sig.now) }
+    ensures bytes { out.new ≡ ecdsa.der_of_raw sig.now ++ replicate (104 - result) 0 }
+    ensures bound { result ≤ 104 }
+{
+    let (r, s): (&[u8], &[u8]) = sig.split_at(48usize);
+    let mut buf: [u8; 104] = [0u8; 104];
+    buf[0] = 48u8;
+    let a: usize = put_int(&mut buf[2usize..], r);
+    let b: usize = put_int(&mut buf[2usize + a..], s);
+    buf[1] = (a + b) as u8;
+    *out = buf;
+    a + b + 2usize
+}
+
+/// The contents of an INTEGER, at most 49 octets, as 48 big-endian octets in `out`, which
+/// holds zeros: false if they stand for a number of 256^48 or more, which is when there are
+/// 49 and the first is not 0.
+fn get_int(out: &mut [u8], src: &[u8]) -> bool
+    requires out_zero { out.old ≡ replicate 48 0 }
+    requires src_length { length src.now ≤ 49 }
+    ensures ok { (result ≡ true) → (out.new ≡ twin.i2os 48 (twin.os2i src.now)) × (twin.os2i src.now < 256 ^ 48) }
+    ensures large { (result ≡ false) → 256 ^ 48 ≤ twin.os2i src.now }
+{
+    let len: usize = src.len();
+    if len == 49usize {
+        if src[0] != 0u8 {
+            return false;
+        }
+        copy_into(out, 0usize, src.split_at(1usize).1);
+    } else {
+        copy_into(out, 48usize - len, src);
+    }
+    true
+}
+
+/// Strict DER decoding of a signature: true, with r ‖ s in `sig`, exactly when `der` is the
+/// DER encoding of numbers r and s below 256^48 (the twin's `der_decode`); otherwise false,
+/// with 96 zeros in `sig`. `der` may have any length.
+pub fn decode(der: &[u8], sig: &mut [u8; 96]) -> bool
+    ensures {
+        elim (ecdsa.der_decode der.now) [
+          none ↦ (result ≡ false) × (sig.new ≡ replicate 96 0)
+        | some rs ↦ (result ≡ true) × (sig.new ≡ ecdsa.raw_signature rs.0 rs.1)
+        ]
+    }
+{
+    let n: usize = der.len();
+    if n < 8usize || n > 104usize {
+        *sig = [0u8; 96];
+        return false;
+    }
+    let lr: usize = der[3] as usize;
+    if lr > 49usize || n < lr + 7usize {
+        *sig = [0u8; 96];
+        return false;
+    }
+    let ls: usize = der[lr + 5usize] as usize;
+    if ls > 49usize || n != lr + ls + 6usize {
+        *sig = [0u8; 96];
+        return false;
+    }
+    let rbytes: &[u8] = der.split_at(4usize).1.split_at(lr).0;
+    let sbytes: &[u8] = der.split_at(lr + 6usize).1;
+    let mut cand: [u8; 96] = [0u8; 96];
+    let (cr, cs): (&mut [u8], &mut [u8]) = cand.split_at_mut(48usize);
+    if !get_int(cr, rbytes) {
+        *sig = [0u8; 96];
+        return false;
+    }
+    if !get_int(cs, sbytes) {
+        *sig = [0u8; 96];
+        return false;
+    }
+    let mut buf: [u8; 104] = [0u8; 104];
+    let len: usize = encode(&cand, &mut buf);
+    if len != n {
+        *sig = [0u8; 96];
+        return false;
+    }
+    for i in 0usize..n {
+        if buf[i] != der[i] {
+            *sig = [0u8; 96];
+            return false;
+        }
+    }
+    *sig = cand;
+    true
+}

@@ -2,9 +2,13 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.p384.crate.given use fiatn-invert-given, field-square_times-given, scalar-scalar_mul-given
+from Rattle.p384.crate.given use der-copy_into-given, der-decode-given, der-first-given
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from native.Bool use leb, ltb
 from native.List use get_or, length, take
+from native.List use drop
+from std.List use ◌++◌
+from Rattle.p384spec.specs.Ecdsa use strip
 from std.Bool use cond, ◌&&◌
 from std.List use map
 from std.Path use ◌≡◌
@@ -45,4 +49,24 @@ scalar-scalar_mul = record {
        ≡ cond (leb 1 now.digit && ltb now.digit now.j) (get_or now.t (now.digit - 1) (now.sx-initial, now.sy-initial, now.sz-initial))
            (now.sx-initial, now.sy-initial, now.sz-initial));
   loop-j-2-measure = λ now. 16 - now.j;
+}
+
+-- copy_into: the first i octets of src are written from at on, and dst keeps its length.
+abbrev pub der-copy_into {𝓁} : der-copy_into-given {𝓁, _}
+der-copy_into = record {
+  loop-i = λ now. (length now.dst.old ≡ length now.args.dst.old)
+    × (now.dst.old ≡ take now.at now.args.dst.old ++ take now.i now.src.now ++ drop (now.at + now.i) now.args.dst.old);
+}
+
+-- first: the octets before i are zeros, which strip drops.
+abbrev pub der-first {𝓁} : der-first-given {𝓁, _}
+der-first = record {
+  loop-i = λ now. (now.i ≤ 47) × (strip now.x.now ≡ strip (drop now.i now.x.now));
+  loop-i-measure = λ now. 47 - now.i;
+}
+
+-- decode: the first i octets of the encoding are those of the input.
+abbrev pub der-decode {𝓁} : der-decode-given {𝓁, _}
+der-decode = record {
+  loop-i = λ now. take now.i now.buf ≡ take now.i now.der.now;
 }

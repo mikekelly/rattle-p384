@@ -1,0 +1,363 @@
+from RattleGenerated.Prelude use ThisTarget
+mod DerCode ⦃this_target : ThisTarget⦄ where
+
+-- The goals of src/der.rt, from the lemmas of Der.antt. copy_into's are rattle-ed448's
+-- (ed448/proofs/Copy.antt), renamed.
+
+from Rattle.p384.crate.needs use
+    der-copy_into-loop-i-init-goal, der-copy_into-loop-i-preserved-goal, der-copy_into-returns-goal,
+    der-first-loop-i-preserved-goal, der-put_int-returns-goal, der-put_int-returns-clause-length-goal,
+    der-encode-returns-clause-bytes-goal, der-get_int-returns-clause-ok-goal,
+    der-decode-returns-then-n-gt104-goal, der-decode-returns-then-n-lr-goal, der-decode-returns-then-n-lr-2-goal,
+    der-decode-get_int-requires-clause-out_zero-goal, der-decode-get_int-2-requires-clause-out_zero-goal,
+    der-decode-returns-then-not-get_int-2-goal, der-decode-returns-then-len-n-goal,
+    der-decode-returns-then-buf-der-goal, der-decode-loop-i-preserved-goal, der-decode-returns-goal
+from Rattle.p384.crate.proofs.Der use
+    Items, cand-enc, dd-lr, dd-ls, dd-none, dd-none-s, dd-r, dd-s, dd-shape, dd-some, dec-core,
+    elem-get_or, enc-shape, get-int-pad, put-int-shape, rep0, set-mid, strip-skip
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from Prim.Native.Nat use min, suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleLanguage.Target use address_space
+from native.List use
+    drop, drop-eq-get_or-cons, drop-replicate, drop_of_length-le, get_elem?, get_or, get_or-append, get_or-drop,
+    length, length-append, length-drop, length-replicate, length-set, length-take_of_le, replicate, set, take,
+    take-append-drop, take-length, take-replicate, take_left, take_of_length-le
+from native.Nat use min-eq_left
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.p384spec.specs.P384 use i2os, os2i
+from Rattle.p384spec.specs.Ecdsa use der_decode, der_int, der_of_raw, der_signature, raw_signature, strip
+
+-- ---- copy_into: each step sets the next element after the octets already copied.
+
+pub der-copy_into-loop-i-init {𝓁} : der-copy_into-loop-i-init-goal {𝓁}
+der-copy_into-loop-i-init known =
+    let d = known.args.dst.old in
+    let at = known.args.at in
+    let z : at + 0 ≡ at = omega in
+    let e : take at d ++ take 0 known.args.src.now ++ drop (at + 0) d ≡ d =
+        ap (λ t. t ++ drop (at + 0) d) (append-nil (take at d))
+        ∙ ap (λ k. take at d ++ drop k d) z ∙ take-append-drop at d in
+    (refl, sym e)
+
+pub der-copy_into-loop-i-preserved {𝓁} : der-copy_into-loop-i-preserved-goal {𝓁}
+der-copy_into-loop-i-preserved known =
+    let d = known.args.dst.old in
+    let at = known.args.at in
+    let src = known.args.src.now in
+    let i = known.loop-i.i in
+    let v = known.element-src.value in
+    let inv = known.loop-i.invariant in
+    let li : i < length src = omega only (known.loop-i-test.is, known.len.ensures.value) in
+    let ld : at + i < length d = omega only (li, known.requires) in
+    let wa : (i + 1) % address_space known.target ≡ i + 1 =
+        rw known.wide_words.address_space (omega only (ld, known.ranges.dst-length, known.wide_words.address_space)) in
+    let A = take at d in
+    let B = take i src in
+    let T = drop (suc (at + i)) d in
+    let c = get_or d (at + i) 0 in
+    let dc : drop (at + i) d ≡ c ∷ T = drop-eq-get_or-cons d (at + i) 0 ld in
+    let lA : length A ≡ at = length-take_of_le at d (omega only (ld)) in
+    let lB : length B ≡ i = length-take_of_le i src (omega only (li)) in
+    let lAB : length (A ++ B) ≡ at + i = length-append A B ∙ omega only (lA, lB) in
+    let cur : known.loop-i.dst ≡ (A ++ B) ++ c ∷ T = inv.1 ∙ ap (λ t. (A ++ B) ++ t) dc in
+    let tn : take (i + 1) src ≡ B ++ [ v ] = take_next src i known.element-src.is in
+    let sn : suc (at + i) ≡ at + (i + 1) = omega in
+    let set1 : set known.loop-i.dst (at + i) v ≡ (A ++ B) ++ v ∷ T =
+        ap (λ l. set l (at + i) v) cur ∙ ap (λ k. set ((A ++ B) ++ c ∷ T) k v) (sym lAB) ∙ set-mid (A ++ B) c v T in
+    let re : (A ++ B) ++ v ∷ T ≡ (A ++ take (i + 1) src) ++ drop (at + (i + 1)) d =
+        append_assoc A B (v ∷ T)
+        ∙ ap (λ t. A ++ t) (sym (append_assoc B [ v ] T))
+        ∙ sym (append_assoc A (B ++ [ v ]) T)
+        ∙ ap (λ t. (A ++ t) ++ T) (sym tn)
+        ∙ ap (λ k. (A ++ take (i + 1) src) ++ drop k d) sn in
+    let len : length (set known.loop-i.dst (at + i) v) ≡ length d = length-set known.loop-i.dst (at + i) v ∙ inv.0 in
+    rw wa (len, set1 ∙ re)
+
+pub der-copy_into-returns {𝓁} : der-copy_into-returns-goal {𝓁}
+der-copy_into-returns known =
+    let src = known.args.src.now in
+    let n : known.loop-i.i ≡ length src = omega only (known.loop-i-test.is, known.loop-i.is-between, known.len.ensures.value) in
+    known.end-dst ∙ known.loop-i.invariant.1
+      ∙ ap (λ k. (take known.args.at known.args.dst.old ++ take k src) ++ drop (known.args.at + k) known.args.dst.old) n
+      ∙ ap (λ t. (take known.args.at known.args.dst.old ++ t) ++ drop (known.args.at + length src) known.args.dst.old) (take-length src)
+
+-- ---- first: a zero octet is stripped.
+
+pub der-first-loop-i-preserved {𝓁} : der-first-loop-i-preserved-goal {𝓁}
+der-first-loop-i-preserved known =
+    let x = known.args.x.now in
+    let i = known.loop-i.i in
+    let inv = known.loop-i.invariant in
+    let lx : length x ≡ 48 = known.requires in
+    let z : get_or x i 0 ≡ 0 = elem-get_or x i known.element-x.is ∙ known.if-x-ne0.is in
+    let sk : strip (drop i x) ≡ strip (drop (suc i) x) = strip-skip x i (omega only (lx, known.loop-i-test.is)) z in
+    let ie : suc i ≡ known.i.result = omega only (known.i.is) in
+    (omega only (known.i.is, known.loop-i-test.is), inv.1 ∙ sk ∙ ap (λ k. strip (drop k x)) ie)
+
+-- ---- put_int
+
+pub der-put_int-returns {𝓁} : der-put_int-returns-goal {𝓁}
+der-put_int-returns known =
+    let x = known.args.x.now in
+    let i = known.first-i.result in
+    let f = known.first-i.ensures in
+    let kept = known.split_at-_zeros.result.1.now in
+    let ke : kept ≡ drop i x = known.split_at-_zeros.ensures.rest in
+    let c = known.element-kept.value in
+    let pad = known.if-kept-ge128.pad in
+    let iz : i ≡ i + 0 = omega in
+    let cx : get_or x i 0 ≡ c =
+        ap (λ k. get_or x k 0) iz ∙ sym (get_or-drop i x 0 0) ∙ ap (λ l. get_or l 0 0) (sym ke)
+        ∙ elem-get_or kept 0 known.element-kept.is in
+    let pc : ((128 ≤ c) × (pad ≡ 1)) ⊎ ((c < 128) × (pad ≡ 0)) = elim known.if-kept-ge128.branch [
+        inl way ↦ inl (way.if-kept-ge128.is, way.pad-is)
+      | inr way ↦ inr (way.if-kept-ge128.is, way.pad-is)
+      ] in
+    let sh = put-int-shape x known.args.dst.old kept i c pad known.len.result known.borrow-copy_into.new
+      known.requires.x_length known.ranges.x-items f.bound f.strip f.stop ke cx known.requires.dst_length pc
+      known.len.is known.copy_into.ensures.value in
+    known.end-dst ∙ sh.0
+
+pub der-put_int-returns-clause-length {𝓁} : der-put_int-returns-clause-length-goal {𝓁}
+der-put_int-returns-clause-length known =
+    let x = known.args.x.now in
+    let i = known.first-i.result in
+    let f = known.first-i.ensures in
+    let kept = known.split_at-_zeros.result.1.now in
+    let ke : kept ≡ drop i x = known.split_at-_zeros.ensures.rest in
+    let c = known.element-kept.value in
+    let pad = known.if-kept-ge128.pad in
+    let iz : i ≡ i + 0 = omega in
+    let cx : get_or x i 0 ≡ c =
+        ap (λ k. get_or x k 0) iz ∙ sym (get_or-drop i x 0 0) ∙ ap (λ l. get_or l 0 0) (sym ke)
+        ∙ elem-get_or kept 0 known.element-kept.is in
+    let pc : ((128 ≤ c) × (pad ≡ 1)) ⊎ ((c < 128) × (pad ≡ 0)) = elim known.if-kept-ge128.branch [
+        inl way ↦ inl (way.if-kept-ge128.is, way.pad-is)
+      | inr way ↦ inr (way.if-kept-ge128.is, way.pad-is)
+      ] in
+    let sh = put-int-shape x known.args.dst.old kept i c pad known.len.result known.borrow-copy_into.new
+      known.requires.x_length known.ranges.x-items f.bound f.strip f.stop ke cx known.requires.dst_length pc
+      known.len.is known.copy_into.ensures.value in
+    sh.1
+
+-- ---- encode
+
+pub der-encode-returns-clause-bytes {𝓁} : der-encode-returns-clause-bytes-goal {𝓁}
+der-encode-returns-clause-bytes known =
+    let sig = known.args.sig.now in
+    let R = os2i known.split_at-r.result.0.now in
+    let S = os2i known.split_at-r.result.1.now in
+    let a = known.put_int-a.result in
+    let b = known.put_int-b.result in
+    let pa = known.put_int-a.ensures in
+    let pb = known.put_int-b.ensures in
+    let ix = known.index.ensures.value in
+    let ix2 = known.index-2.ensures.value in
+    let sh = enc-shape (der_int R) (der_int S) known.index.result.new known.index-2.result.new
+      known.borrow-index.new known.borrow-index-2.new known.index.result.old known.index-2.result.old a b
+      pa.length pb.length ix.0 ix.1 (known.end-value ∙ pa.value) ix2.0 ix2.1 (known.end-value-2 ∙ pb.value) in
+    let lb : length (der_int R ++ der_int S) ≡ a + b =
+        length-append (der_int R) (der_int S) ∙ ap₂ (λ u v. u + v) (sym pa.length) (sym pb.length) in
+    let rs : der_signature R S ≡ der_of_raw sig =
+        ap₂ (λ u v. der_signature (os2i u) (os2i v)) known.split_at-r.ensures.front known.split_at-r.ensures.rest in
+    let Z = replicate (104 - (a + b + 2)) 0 in
+    known.end-out ∙ sh ∙ ap (λ L. (48 ∷ L ∷ (der_int R ++ der_int S)) ++ Z) (sym lb) ∙ ap (λ D. D ++ Z) rs
+
+-- ---- get_int
+
+pub der-get_int-returns-clause-ok {𝓁} : der-get_int-returns-clause-ok-goal {𝓁}
+der-get_int-returns-clause-ok known _ =
+    let src = known.args.src.now in
+    let O = known.args.out.old in
+    let oz : O ≡ replicate 48 0 = known.requires.out_zero in
+    let lO : length O ≡ 48 = ap length oz ∙ length-replicate 48 0 in
+    let items : Items src = known.ranges.src-items in
+    let ll : known.len-len.result ≡ length src = known.len-len.ensures.value in
+    elim known.if-len-eq49.branch [
+      inl way ↦
+        let t = way.split_at.result.1.now in
+        let te : t ≡ drop 1 src = way.split_at.ensures.rest in
+        let l49 : length src ≡ 49 = sym ll ∙ way.if-len-eq49.is in
+        let c0 : get_or src 0 0 ≡ 0 = elem-get_or src 0 way.element-src.is ∙ way.if-src-ne0.is in
+        let ds : src ≡ 0 ∷ drop 1 src = drop-eq-get_or-cons src 0 0 (omega only (l49)) ∙ ap (λ v. v ∷ drop 1 src) c0 in
+        let lt : length t ≡ 48 = ap length te ∙ length-drop 1 src ∙ omega only (l49) in
+        let it : Items t = λ i v e. items (suc i) v (ap (λ l. get_elem? l (suc i)) ds ∙ ap (λ l. get_elem? l i) (sym te) ∙ e) in
+        let gp = get-int-pad 0 t it (omega only (lt)) in
+        let u : os2i (0 ∷ drop 1 src) ≡ 0 * 256 ^ length (drop 1 src) + os2i (drop 1 src) = refl in
+        let u0 : os2i (0 ∷ drop 1 src) ≡ os2i (drop 1 src) = omega only (u) in
+        let os : os2i src ≡ os2i t = ap os2i ds ∙ u0 ∙ ap os2i (sym te) in
+        let tail : drop (0 + length t) O ≡ [] = drop_of_length-le O {i = 0 + length t} (omega only (lt, lO)) in
+        let outv : known.args.out.new ≡ t =
+            known.end-out ∙ way.out-is ∙ way.copy_into.ensures.value ∙ ap (λ l. (take 0 O ++ t) ++ l) tail
+            ∙ append-nil (take 0 O ++ t) in
+        (outv ∙ sym (rep0 t) ∙ sym gp.0 ∙ ap (λ v. i2os 48 v) (sym os), omega only (os, gp.1))
+    | inr way ↦
+        let ln : length src ≤ 48 = omega only (ll, way.if-len-eq49.is, known.requires.src_length) in
+        let k = 48 - known.len-len.result in
+        let gp = get-int-pad k src items (omega only (ll, ln)) in
+        let tk : take k O ≡ replicate k 0 =
+            ap (take k) oz ∙ take-replicate k 48 0 ∙ ap (λ m. replicate m 0) (min-eq_left {n = k} {m = 48} (omega only (ll, ln))) in
+        let dk : drop (k + length src) O ≡ [] = drop_of_length-le O {i = k + length src} (omega only (lO, ll, ln)) in
+        let outv : known.args.out.new ≡ replicate k 0 ++ src =
+            known.end-out ∙ way.out-is ∙ way.copy_into-else-len-eq49.ensures.value
+            ∙ ap₂ (λ u v. (u ++ src) ++ v) tk dk ∙ append-nil (replicate k 0 ++ src) in
+        (outv ∙ sym gp.0, gp.1)
+    ]
+
+-- ---- decode: each way out, by der_decode's numbers.
+
+pub der-decode-returns-then-n-gt104 {𝓁} : der-decode-returns-then-n-gt104-goal {𝓁}
+der-decode-returns-then-n-gt104 known =
+    let S = known.args.der.now in
+    let ln : known.len-n.result ≡ length S = known.len-n.ensures.value in
+    let bad : (length S < 8) ⊎ (104 < length S) = elim known.after-if-n-lt8-2.branch [
+        inl way ↦ inl (omega only (ln, way.if-n-lt8.is))
+      | inr way ↦ inr (omega only (ln, way.if-n-gt104.is))
+      ] in
+    let no : der_decode S ≡ none = dd-none S (λ e.
+        let sh = dd-shape S e in
+        elim bad [ inl lo ↦ absurd (omega only (lo, sh.0, sh.2, sh.4)) | inr hi ↦ absurd (omega only (hi, sh.1, sh.3, sh.4)) ]) in
+    rw no (refl, known.end-sig)
+
+pub der-decode-returns-then-n-lr {𝓁} : der-decode-returns-then-n-lr-goal {𝓁}
+der-decode-returns-then-n-lr known =
+    let S = known.args.der.now in
+    let ln : known.len-n.result ≡ length S = known.len-n.ensures.value in
+    let e3 : dd-lr S ≡ known.lr.result = elem-get_or S 3 known.element-der.is ∙ sym known.lr.is in
+    let bad : (49 < dd-lr S) ⊎ (length S < dd-lr S + 7) = elim known.after-if-lr-gt49-2.branch [
+        inl way ↦ inl (omega only (e3, way.if-lr-gt49.is))
+      | inr way ↦ inr (omega only (ln, e3, way.if-n-lr.is))
+      ] in
+    let no : der_decode S ≡ none = dd-none S (λ e.
+        let sh = dd-shape S e in
+        elim bad [ inl hi ↦ absurd (omega only (hi, sh.1)) | inr sh2 ↦ absurd (omega only (sh2, sh.2, sh.4)) ]) in
+    rw no (refl, known.end-sig)
+
+pub der-decode-returns-then-n-lr-2 {𝓁} : der-decode-returns-then-n-lr-2-goal {𝓁}
+der-decode-returns-then-n-lr-2 known =
+    let S = known.args.der.now in
+    let lr = known.lr.result in
+    let ln : known.len-n.result ≡ length S = known.len-n.ensures.value in
+    let e3 : dd-lr S ≡ lr = elem-get_or S 3 known.element-der.is ∙ sym known.lr.is in
+    let j : 5 + dd-lr S ≡ lr + 5 = omega only (e3) in
+    let e5 : dd-ls S ≡ known.ls.result =
+        ap (λ k. get_or S k 0) j ∙ elem-get_or S (lr + 5) known.element-der-2.is ∙ sym known.ls.is in
+    let no : der_decode S ≡ none = dd-none S (λ e.
+        let sh = dd-shape S e in
+        elim known.after-if-ls-gt49-2.branch [
+          inl way ↦ absurd (omega only (e5, way.if-ls-gt49.is, sh.3))
+        | inr way ↦ absurd (way.if-n-lr-else-ls-gt49.is (omega only (ln, e3, e5, sh.4)))
+        ]) in
+    rw no (refl, known.end-sig)
+
+pub der-decode-get_int-requires-clause-out_zero {𝓁} : der-decode-get_int-requires-clause-out_zero-goal {𝓁}
+der-decode-get_int-requires-clause-out_zero known = known.split_at_mut-cr.ensures.front ∙ take-replicate 48 96 0
+
+pub der-decode-get_int-2-requires-clause-out_zero {𝓁} : der-decode-get_int-2-requires-clause-out_zero-goal {𝓁}
+der-decode-get_int-2-requires-clause-out_zero known = known.split_at_mut-cr.ensures.rest ∙ drop-replicate 48 96 0
+
+pub der-decode-returns-then-not-get_int-2 {𝓁} : der-decode-returns-then-not-get_int-2-goal {𝓁}
+der-decode-returns-then-not-get_int-2 known =
+    let S = known.args.der.now in
+    let lr = known.lr.result in
+    let ls = known.ls.result in
+    let ln : known.len-n.result ≡ length S = known.len-n.ensures.value in
+    let e3 : dd-lr S ≡ lr = elem-get_or S 3 known.element-der.is ∙ sym known.lr.is in
+    let j5 : 5 + dd-lr S ≡ lr + 5 = omega only (e3) in
+    let e5 : dd-ls S ≡ ls = ap (λ k. get_or S k 0) j5 ∙ elem-get_or S (lr + 5) known.element-der-2.is ∙ sym known.ls.is in
+    let sb = known.split_at-sbytes.result.1.now in
+    let ld : length (drop (lr + 6) S) ≡ ls = length-drop (lr + 6) S ∙ omega only (ln, known.if-n-lr-else-ls-gt49.is) in
+    let j6 : 6 + dd-lr S ≡ lr + 6 = omega only (e3) in
+    let es : dd-s S ≡ os2i sb =
+        ap₂ (λ k m. os2i (take k (drop m S))) e5 j6
+        ∙ ap os2i (take_of_length-le (drop (lr + 6) S) {i = ls} (omega only (ld))) ∙ ap os2i (sym known.split_at-sbytes.ensures.rest) in
+    let big = known.get_int-2.ensures.large known.if-not-get_int-2.is in
+    rw (dd-none-s S (omega only (es, big))) (refl, known.end-sig)
+
+pub der-decode-returns-then-len-n {𝓁} : der-decode-returns-then-len-n-goal {𝓁}
+der-decode-returns-then-len-n known =
+    let S = known.args.der.now in
+    let lr = known.lr.result in
+    let ls = known.ls.result in
+    let ln : known.len-n.result ≡ length S = known.len-n.ensures.value in
+    let e3 : dd-lr S ≡ lr = elem-get_or S 3 known.element-der.is ∙ sym known.lr.is in
+    let j5 : 5 + dd-lr S ≡ lr + 5 = omega only (e3) in
+    let e5 : dd-ls S ≡ ls = ap (λ k. get_or S k 0) j5 ∙ elem-get_or S (lr + 5) known.element-der-2.is ∙ sym known.ls.is in
+    let ok1 = known.get_int.ensures.ok known.if-not-get_int.is in
+    let ok2 = known.get_int-2.ensures.ok known.if-not-get_int-2.is in
+    let core = dec-core S known.split_at-rbytes.result.0.now known.split_at-sbytes.result.1.now
+      known.split_at_mut-cr.result.0.new known.split_at_mut-cr.result.1.new known.borrow-split_at_mut.new lr ls
+      e3 e5 (sym ln ∙ known.if-n-lr-else-ls-gt49.is)
+      (known.split_at-rbytes.ensures.front ∙ ap (take lr) known.split_at.ensures.rest) known.split_at-sbytes.ensures.rest
+      (known.end-cr ∙ ok1.0) ok1.1 (known.end-cs ∙ ok2.0) ok2.1 known.split_at_mut-cr.ensures.writes_back in
+    let no : der_decode S ≡ none = dd-none S (λ e.
+        known.if-len-n.is (known.encode-len.ensures.length ∙ ap length (core.0 ∙ e) ∙ sym ln)) in
+    rw no (refl, known.end-sig)
+
+pub der-decode-returns-then-buf-der {𝓁} : der-decode-returns-then-buf-der-goal {𝓁}
+der-decode-returns-then-buf-der known =
+    let S = known.args.der.now in
+    let lr = known.lr.result in
+    let ls = known.ls.result in
+    let i = known.loop-i.i in
+    let buf = known.borrow-encode.new in
+    let ln : known.len-n.result ≡ length S = known.len-n.ensures.value in
+    let e3 : dd-lr S ≡ lr = elem-get_or S 3 known.element-der.is ∙ sym known.lr.is in
+    let j5 : 5 + dd-lr S ≡ lr + 5 = omega only (e3) in
+    let e5 : dd-ls S ≡ ls = ap (λ k. get_or S k 0) j5 ∙ elem-get_or S (lr + 5) known.element-der-2.is ∙ sym known.ls.is in
+    let ok1 = known.get_int.ensures.ok known.if-not-get_int.is in
+    let ok2 = known.get_int-2.ensures.ok known.if-not-get_int-2.is in
+    let core = dec-core S known.split_at-rbytes.result.0.now known.split_at-sbytes.result.1.now
+      known.split_at_mut-cr.result.0.new known.split_at_mut-cr.result.1.new known.borrow-split_at_mut.new lr ls
+      e3 e5 (sym ln ∙ known.if-n-lr-else-ls-gt49.is)
+      (known.split_at-rbytes.ensures.front ∙ ap (take lr) known.split_at.ensures.rest) known.split_at-sbytes.ensures.rest
+      (known.end-cr ∙ ok1.0) ok1.1 (known.end-cs ∙ ok2.0) ok2.1 known.split_at_mut-cr.ensures.writes_back in
+    let Z = replicate (104 - known.encode-len.result) 0 in
+    let no : der_decode S ≡ none = dd-none S (λ e.
+        let bS : buf ≡ S ++ Z = known.encode-len.ensures.bytes ∙ ap (λ l. l ++ Z) (core.0 ∙ e) in
+        let g : get_or buf i 0 ≡ get_or S i 0 =
+            ap (λ l. get_or l i 0) bS ∙ get_or-append S Z 0 i (omega only (known.loop-i-test.is, ln)) in
+        known.if-buf-der.is (sym (elem-get_or buf i known.element-buf.is) ∙ g ∙ elem-get_or S i known.element-der-3.is)) in
+    rw no (refl, known.end-sig)
+
+pub der-decode-loop-i-preserved {𝓁} : der-decode-loop-i-preserved-goal {𝓁}
+der-decode-loop-i-preserved known =
+    let S = known.args.der.now in
+    let i = known.loop-i.i in
+    let buf = known.borrow-encode.new in
+    let wa : (i + 1) % address_space known.target ≡ i + 1 =
+        rw known.wide_words.address_space (omega only (known.loop-i-test.is, known.if-n-gt104.is)) in
+    let tb : take (i + 1) buf ≡ take i buf ++ [ known.element-buf.value ] = take_next buf i known.element-buf.is in
+    let ts : take (i + 1) S ≡ take i S ++ [ known.element-der-3.value ] = take_next S i known.element-der-3.is in
+    rw wa (tb ∙ ap₂ (λ u v. u ++ [ v ]) known.loop-i.invariant known.if-buf-der.is ∙ sym ts)
+
+pub der-decode-returns {𝓁} : der-decode-returns-goal {𝓁}
+der-decode-returns known =
+    let S = known.args.der.now in
+    let lr = known.lr.result in
+    let ls = known.ls.result in
+    let n = known.len-n.result in
+    let buf = known.borrow-encode.new in
+    let ln : n ≡ length S = known.len-n.ensures.value in
+    let e3 : dd-lr S ≡ lr = elem-get_or S 3 known.element-der.is ∙ sym known.lr.is in
+    let j5 : 5 + dd-lr S ≡ lr + 5 = omega only (e3) in
+    let e5 : dd-ls S ≡ ls = ap (λ k. get_or S k 0) j5 ∙ elem-get_or S (lr + 5) known.element-der-2.is ∙ sym known.ls.is in
+    let ok1 = known.get_int.ensures.ok known.if-not-get_int.is in
+    let ok2 = known.get_int-2.ensures.ok known.if-not-get_int-2.is in
+    let core = dec-core S known.split_at-rbytes.result.0.now known.split_at-sbytes.result.1.now
+      known.split_at_mut-cr.result.0.new known.split_at_mut-cr.result.1.new known.borrow-split_at_mut.new lr ls
+      e3 e5 (sym ln ∙ known.if-n-lr-else-ls-gt49.is)
+      (known.split_at-rbytes.ensures.front ∙ ap (take lr) known.split_at.ensures.rest) known.split_at-sbytes.ensures.rest
+      (known.end-cr ∙ ok1.0) ok1.1 (known.end-cs ∙ ok2.0) ok2.1 known.split_at_mut-cr.ensures.writes_back in
+    let A = der_of_raw known.borrow-split_at_mut.new in
+    let Z = replicate (104 - known.encode-len.result) 0 in
+    let iN : known.loop-i.i ≡ n = omega only (known.loop-i-test.is, known.loop-i.is-between) in
+    let lA : n ≡ length A = sym known.if-len-n.is ∙ known.encode-len.ensures.length in
+    let tA : take n buf ≡ A = ap (take n) known.encode-len.ensures.bytes ∙ ap (λ k. take k (A ++ Z)) lA ∙ take_left A Z in
+    let tS : take n S ≡ S = take_of_length-le S {i = n} (omega only (ln)) in
+    let inv : take n buf ≡ take n S = ap (λ k. take k buf) (sym iN) ∙ known.loop-i.invariant ∙ ap (λ k. take k S) iN in
+    let eS : der_signature (dd-r S) (dd-s S) ≡ S = sym core.0 ∙ sym tA ∙ inv ∙ tS in
+    rw (dd-some S core.2 core.3 eS) (refl, known.end-sig ∙ core.1)

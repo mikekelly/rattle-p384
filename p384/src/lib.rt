@@ -27,5 +27,6 @@ mod field;
 mod curve;
 mod scalar;
 mod ecdh;
+mod der;
 
 pub use ecdh::{ecdh, public_key};
