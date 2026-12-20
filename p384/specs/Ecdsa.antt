@@ -1,0 +1,62 @@
+-- The ECDSA twin's sign, verify and verify_der (p384spec/specs/Ecdsa.antt), with the scalar
+-- multiplications of the code: the 4-bit window over the RCB formulas of Rcb.antt in
+-- projective coordinates, then back to affine; and, in verification, u1 G + u2 Q as one RCB
+-- addition of the two windows' results. Everything else, the hash, RFC 6979's HMAC_DRBG, the
+-- arithmetic modulo n, the checks and the encodings, is the twin's own. The contracts of
+-- `p384::ecdsa` cite these.
+
+from Prim.Native.Nat use suc, zero, ℕ
+from native.Bool use eqb
+from native.List use drop, length, take
+from std.Bool use Bool, cond, false, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from Rattle.fips180.specs.Sha2 use sha384
+from Rattle.fips180.specs.Hmac use hmac_sha384
+from Rattle.p384spec.specs.P384 use Gx, Gy, Point, decode_point, os2i, valid_scalar
+from Rattle.p384spec.specs.ModN use nmul, ninv
+from Rattle.p384spec.specs.Ecdsa use
+    accept, attempts, der_decode, drbg_init, first_some, hash_int, raw_of, raw_signature, signature_of
+from Rattle.p384.specs.Rcb use affine_to_proj, proj_to_affine, rcb_add, rcb_window_mul
+
+-- kG by the code's scalar multiplication.
+abbrev pub kG_rcb : ℕ → Point
+kG_rcb k = proj_to_affine (rcb_window_mul k (Gx, Gy, 1))
+
+-- The twin's candidate and attempt (RFC 6979 §3.2 step h with §3.4), with kG_rcb.
+abbrev pub candidate_rcb : ℕ → ℕ → List ℕ → (List ℕ → Option (ℕ × ℕ)) → Option (ℕ × ℕ)
+candidate_rcb d e V1 next = first_some (signature_of d e (os2i V1) (kG_rcb (os2i V1))) (next V1)
+
+abbrev pub attempt_rcb : ℕ → ℕ → ℕ → List ℕ → List ℕ → Option (ℕ × ℕ)
+attempt_rcb zero d e K V = none
+attempt_rcb (suc c) d e K V =
+    candidate_rcb d e (hmac_sha384 K V) (λ V1. attempt_rcb c d e (hmac_sha384 K (V1 ++ [ 0 ])) (hmac_sha384 K V1))
+
+abbrev pub sign_drbg_rcb : ℕ → ℕ → List ℕ × List ℕ → Option (List ℕ)
+sign_drbg_rcb d e KV = cond (valid_scalar d) (raw_of (attempt_rcb attempts d e KV.0 KV.1)) none
+
+abbrev pub sign_hashed_rcb : ℕ → List ℕ → Option (List ℕ)
+sign_hashed_rcb d h1 = sign_drbg_rcb d (os2i h1) (drbg_init d h1)
+
+-- The twin's sign, with kG by the code's scalar multiplication.
+unfoldable pub sign_rcb : List ℕ → List ℕ → Option (List ℕ)
+sign_rcb secret M = sign_hashed_rcb (os2i secret) (sha384 M)
+
+-- u1 G + u2 Q: the two windows, one RCB addition, then back to affine.
+abbrev pub sum_of_rcb : Point → ℕ → ℕ → ℕ → Point
+sum_of_rcb Q e r w =
+    proj_to_affine (rcb_add (rcb_window_mul (nmul e w) (Gx, Gy, 1)) (rcb_window_mul (nmul r w) (affine_to_proj Q)))
+
+abbrev pub verify_point_rcb : Point → ℕ → List ℕ → Bool
+verify_point_rcb Q e sig =
+    let r = os2i (take 48 sig) in
+    let s = os2i (drop 48 sig) in
+    cond (eqb (length sig) 96 && valid_scalar r && valid_scalar s) (accept r (sum_of_rcb Q e r (ninv s))) false
+
+-- The twin's verify and verify_der, with u1 G + u2 Q by the code's formulas.
+unfoldable pub verify_rcb : List ℕ → List ℕ → List ℕ → Bool
+verify_rcb public M sig = elim (decode_point public) [ none ↦ false | some Q ↦ verify_point_rcb Q (hash_int M) sig ]
+
+unfoldable pub verify_der_rcb : List ℕ → List ℕ → List ℕ → Bool
+verify_der_rcb public M S =
+    elim (der_decode S) [ none ↦ false | some rs ↦ verify_rcb public M (raw_signature rs.0 rs.1) ]

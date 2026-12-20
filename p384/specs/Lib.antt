@@ -2,7 +2,9 @@
 pub mod Field
 pub mod Rcb
 pub mod Ecdh
+pub mod Ecdsa
 pub mod Lemmas
 pub from Field use *
 pub from Rcb use *
 pub from Ecdh use *
+pub from Ecdsa use *
