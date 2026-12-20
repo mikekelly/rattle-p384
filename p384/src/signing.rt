@@ -80,7 +80,7 @@ fn drbg(seed: &[u8; 96], k: &mut [u8; 48], v: &mut [u8; 48])
     *v = v_g
 }
 
-/// FIPS 186-5 §6.4.1 steps 5 to 11 for the candidate k = bits2int(V) (RFC 6979 §3.2 step h.3,
+/// FIPS 186-5 §6.4.1 steps 4 to 11 for the candidate k = bits2int(V) (RFC 6979 §3.2 step h.3,
 /// with qlen = hlen = 384): if k is in [1, n − 1], R = kG, r = x_R mod n and
 /// s = k⁻¹ (e + r d) mod n, and if r ≠ 0 and s ≠ 0, true with r ‖ s in `sig`, 48 big-endian
 /// octets each. Otherwise false. d and e are integers below n (not in the Montgomery domain).

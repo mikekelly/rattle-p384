@@ -360,18 +360,6 @@ def group_rcb():
     return write("Group.antt", lines, OUT_RCB)
 
 
-def der_int(x):
-    c = x.to_bytes(48, "big").lstrip(b"\0") or b"\0"
-    if c[0] >= 128:
-        c = b"\0" + c
-    return bytes([2, len(c)]) + c
-
-
-def der_signature(r, s):
-    body = der_int(r) + der_int(s)
-    return bytes([48, len(body)]) + body
-
-
 def scalar_mul(k, A):
     """kA by double-and-add on the twin's affine points (None is the point at infinity)."""
     R = None
@@ -405,6 +393,84 @@ def rfc6979_steps(D, M):
     return H, e, seed, K1, V1, K2, V2, V3
 
 
+def retry_case():
+    """A synthetic case for RFC 6979 §3.2 step h.3, which no published vector reaches: K and V
+    fixed, d = 2, and e chosen so that the first candidate k1 gives s = 0, so that the twin
+    goes on to the next candidate. Step h.3 is transcribed here, independently of the twin:
+    K = HMAC_K(V || 0x00), then V = HMAC_K(V) with that new K; and the next candidate's
+    V = HMAC_K(V), its integer k2."""
+    import hashlib
+    import hmac
+    hmac384 = lambda k, m: hmac.new(k, m, hashlib.sha384).digest()  # noqa: E731
+    K, V = bytes(range(1, 49)), bytes(range(101, 149))
+    d = 2
+    V1 = hmac384(K, V)
+    k1 = int.from_bytes(V1, "big")
+    assert 1 <= k1 < N
+    R1 = scalar_mul(k1, (GX, GY))
+    r1 = R1[0] % N
+    e = (N - r1 * d % N) % N
+    assert r1 != 0 and e != 0 and (e + r1 * d) % N == 0          # so s1 = 0
+    K2 = hmac384(K, V1 + b"\x00")
+    V2 = hmac384(K2, V1)
+    V3 = hmac384(K2, V2)
+    k2 = int.from_bytes(V3, "big")
+    assert 1 <= k2 < N
+    R2 = scalar_mul(k2, (GX, GY))
+    r2 = R2[0] % N
+    s2 = pow(k2, N - 2, N) * (e + r2 * d) % N
+    assert r2 != 0 and s2 != 0
+    # The transcription error that the review found, the new V under the old K, gives another
+    # candidate; the theorem tells the two apart.
+    assert hmac384(K, V1) != V2
+    return K, V, d, e, V1, k1, R1, K2, V2, V3, k2, R2, r2, s2
+
+
+def retry_theorems(attempt, candidate, kG):
+    """The theorems of retry_case() about `attempt` (the twin's or the code spec's): each HMAC
+    and kG by refl, the first candidate's failure, and attempt 4 by ap along the definition."""
+    K, V, d, e, V1, k1, R1, K2, V2, V3, k2, R2, r2, s2 = retry_case()
+    D, E = hexa(d), hexa(e)
+    nxt1 = f"(λ (V1 : List ℕ). {attempt} 3 {D} {E} (hmac_sha384 {lst(K)} (V1 ++ [ 0 ])) (hmac_sha384 (hmac_sha384 {lst(K)} (V1 ++ [ 0 ])) V1))"
+    nxt2 = f"(λ (V1 : List ℕ). {attempt} 2 {D} {E} (hmac_sha384 {lst(K2)} (V1 ++ [ 0 ])) (hmac_sha384 (hmac_sha384 {lst(K2)} (V1 ++ [ 0 ])) V1))"
+    out = ["-- RFC 6979 §3.2 step h.3, which neither RFC 6979 vector reaches: K and V fixed (1 to 48,",
+           "-- 101 to 148), d = 2, and e chosen so that the first candidate gives s = 0. The expected",
+           "-- values are from an independent transcription of step h.3 in tools/antt_kats.py",
+           "-- (retry_case): K' = HMAC_K(V1 ‖ 0x00), then V' = HMAC_K'(V1) under the new K'.",
+           ""]
+    out += theorem("retry-V1", "the first candidate's V1 = HMAC_K(V)", f"hmac_sha384 {lst(K)} {lst(V)} ≡ {lst(V1)}", "hmac_sha384 replicate")
+    out += theorem("retry-R1", "... its R = k1 G", f"{kG(k1)} ≡ {point(R1)}", kG(None))
+    out += theorem("retry-first-fails", "... which gives s = 0, so no signature", f"signature_of {D} {E} {hexa(k1)} ({point(R1)}) ≡ none", "signature_of")
+    out += theorem("retry-K2", "step h.3: K' = HMAC_K(V1 ‖ 0x00)", f"hmac_sha384 {lst(K)} ({lst(V1)} ++ [ 0 ]) ≡ {lst(K2)}", "hmac_sha384 replicate")
+    out += theorem("retry-V2", "... and V' = HMAC_K'(V1), under the new K'", f"hmac_sha384 {lst(K2)} {lst(V1)} ≡ {lst(V2)}", "hmac_sha384 replicate")
+    out += theorem("retry-V3", "the second candidate's V = HMAC_K'(V')", f"hmac_sha384 {lst(K2)} {lst(V2)} ≡ {lst(V3)}", "hmac_sha384 replicate")
+    out += theorem("retry-R2", "... its R = k2 G", f"{kG(k2)} ≡ {point(R2)}", kG(None))
+    out += [f"-- The retry, through the definition of {attempt}: the second candidate's signature",
+            f"pub retry : {attempt} 4 {D} {E} {lst(K)} {lst(V)} ≡ some ({hexa(r2)}, {hexa(s2)})",
+            f"retry =",
+            f"    ap (λ (v : List ℕ). {candidate} {D} {E} v {nxt1}) retry-V1",
+            f"    ∙ ap (λ (R : Point). first_some (signature_of {D} {E} {hexa(k1)} R) ({nxt1} {lst(V1)})) retry-R1",
+            f"    ∙ ap₂ (λ (a b : List ℕ). {attempt} 3 {D} {E} a b) retry-K2",
+            f"        (ap (λ (k : List ℕ). hmac_sha384 k {lst(V1)}) retry-K2 ∙ retry-V2)",
+            f"    ∙ ap (λ (v : List ℕ). {candidate} {D} {E} v {nxt2}) retry-V3",
+            f"    ∙ ap (λ (R : Point). first_some (signature_of {D} {E} {hexa(k2)} R) ({nxt2} {lst(V3)})) retry-R2",
+            ""]
+    return out
+
+
+def bits2octets_theorems():
+    """bits2octets at h1 = n − 1, n and n + 1: RFC 6979 §2.3.4 reduces modulo n unconditionally,
+    where FIPS 186-5 Appendix B.2.4 step 3, as published, reduces only above n."""
+    out = ["-- bits2octets (RFC 6979 §2.3.4) at the boundary: n − 1 stays, n gives 0, n + 1 gives 1.",
+           "-- FIPS 186-5 B.2.4 step 3, as published, compares with >, and would leave n as it is",
+           "-- (docs/SPEC-REVIEW.md); the twin, like the code, follows RFC 6979.",
+           ""]
+    for name, h, want in [("bits2octets-n-minus-1", N - 1, N - 1), ("bits2octets-n", N, 0), ("bits2octets-n-plus-1", N + 1, 1)]:
+        out += theorem(name, f"bits2octets of the 48 octets of {name[12:].replace('-', ' ').replace('minus', '−').replace('plus', '+')}",
+                       f"bits2octets {lst(h.to_bytes(48, 'big'))} ≡ {lst(want.to_bytes(48, 'big'))}", "bits2octets")
+    return out
+
+
 def ecdsa():
     """RFC 6979 A.2.6's P-384 key and its SHA-384 signatures of "sample" and "test", as
     theorems about the ECDSA twin (p384spec/specs/Ecdsa.antt). A whole signature is more than
@@ -421,7 +487,7 @@ def ecdsa():
         "from Rattle.fips180.specs.Sha2 use sha384",
         "from Rattle.fips180.specs.Hmac use hmac_sha384",
         "from Rattle.p384spec.specs.Ecdsa use",
-        "    accept, attempt, candidate, der_decode, der_of_raw, drbg_e, drbg_f, drbg_g, first_some, raw_of, sign,",
+        "    accept, attempt, bits2octets, candidate, der_decode, der_of_raw, drbg_e, drbg_f, drbg_g, first_some, raw_of, sign,",
         "    sign_drbg, sign_hashed, signature_of, verify, verify_der, verify_point",
         "from Rattle.p384spec.specs.P384 use Gx, Gy, Point, add, affine, decode_point, os2i, public_key, valid_scalar, window_mul",
         "from Prim.Native.Nat use ℕ",
@@ -490,7 +556,7 @@ def ecdsa():
                   f"         ∙ ap (λ (R : Point). first_some (signature_of {hexa(d)} {hexa(e)} {hexa(k)} R) ({nxt} {lst(V3)})) {name}-R)",
                   ""]
         lines += verify_pieces(f"{name}-verify", f"{name}-h", M, H, r, s, True)
-        der = der_signature(r, s)
+        der = der_sig(r, s)
         lines += theorem(f"{name}-der", "... its DER encoding", f"der_of_raw {lst(RS)} ≡ {lst(der)}", "der_of_raw")
         lines += [f"-- ... which verifies too: the strict decoding gives r ‖ s back",
                   f"pub {name}-verify-der : verify_der {lst(Q)} {lst(M)} {lst(der)} ≡ true",
@@ -502,10 +568,12 @@ def ecdsa():
     M = test["message"].encode()
     lines += verify_pieces("rfc6979-wrong-message", "rfc6979-test-h", M, hashlib.sha384(M).digest(),
                            int(sample["r"], 16), int(sample["s"], 16), False)
-    der = bytes.fromhex(der_signature(int(sample["r"], 16), int(sample["s"], 16)).hex())
+    der = bytes.fromhex(der_sig(int(sample["r"], 16), int(sample["s"], 16)).hex())
     ber = der[:1] + bytes([0x81]) + der[1:]
     lines += theorem("rfc6979-ber-length", "the signature of \"sample\" with the SEQUENCE's length in long form is not DER",
                      f"der_decode {lst(ber)} ≡ none", "der_decode")
+    lines += bits2octets_theorems()
+    lines += retry_theorems("attempt", "candidate", lambda k: "window_mul" if k is None else f"window_mul {hexa(k)} (affine Gx Gy)")
     return write("Ecdsa.antt", lines)
 
 
@@ -614,7 +682,7 @@ def ecdsa_rcb():
                   f"         ∙ ap (λ (R : Point). first_some (signature_of {hexa(d)} {hexa(e)} {hexa(k)} R) ({nxt} {lst(V3)})) {name}-R)",
                   ""]
         lines += verify_pieces(f"{name}-verify", f"{name}-h", M, H, r, s, True)
-        der = der_signature(r, s)
+        der = der_sig(r, s)
         lines += [f"-- ... and verify_der_rcb accepts its DER encoding: the strict decoding gives r ‖ s back",
                   f"pub {name}-verify-der : verify_der_rcb {lst(Q)} {lst(M)} {lst(der)} ≡ true",
                   "unfolding verify_der_rcb",
@@ -625,12 +693,13 @@ def ecdsa_rcb():
     M = test["message"].encode()
     lines += verify_pieces("rfc6979-wrong-message", "rfc6979-test-h", M, hashlib.sha384(M).digest(),
                            int(sample["r"], 16), int(sample["s"], 16), False)
-    der = der_signature(int(sample["r"], 16), int(sample["s"], 16))
+    der = der_sig(int(sample["r"], 16), int(sample["s"], 16))
     ber = der[:1] + bytes([0x81]) + der[1:]
     M = sample["message"].encode()
     lines += theorem("rfc6979-ber-length", "the signature of \"sample\" with the SEQUENCE's length in long form, "
                      "which is not DER, is rejected", f"verify_der_rcb {lst(Q)} {lst(M)} {lst(ber)} ≡ false",
                      "verify_der_rcb")
+    lines += retry_theorems("attempt_rcb", "candidate_rcb", lambda k: "rcb_window_mul" if k is None else f"kG_rcb {hexa(k)}")
     return write("Ecdsa.antt", lines, OUT_RCB)
 
 

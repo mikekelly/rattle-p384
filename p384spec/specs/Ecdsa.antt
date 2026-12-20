@@ -3,15 +3,17 @@
 -- Written from the standards: signature generation and verification from FIPS 186-5
 -- (February 2023) §6.4.1 and §6.4.2, with the per-message secret k chosen deterministically
 -- as RFC 6979 §3.2 says, with HMAC-SHA-384, the next candidate taken when k is not in
--- [1, n − 1] or r is 0 (RFC 6979 §3.2 step h.3 and §3.4) and, here, also when s is 0; and the DER encoding of a signature, Ecdsa-Sig-Value, the SEQUENCE of two INTEGERs of
--- RFC 3279 §2.2.3, by X.690's rules for DER. SHA-384 and HMAC-SHA-384 are rattle-sha2's
+-- [1, n − 1] or r is 0 (RFC 6979 §3.2 step h.3 and §3.4) and, here, also when s is 0; and
+-- the DER encoding of a signature, Ecdsa-Sig-Value, the SEQUENCE of two INTEGERs of RFC 3279
+-- §2.2.3, by X.690's rules for DER. SHA-384 and HMAC-SHA-384 are rattle-sha2's
 -- twin (Rattle.fips180.specs), and the curve, its group law and the encodings of points are
 -- P384.antt's. docs/SPEC-REVIEW.md compares each definition with its source.
 --
--- One departure is a bound: RFC 6979 tries candidates for k until one gives r ≠ 0 and s ≠ 0,
--- and the twin, like the code, tries at most `attempts` = 4. A candidate fails with
--- probability below 2^−194 (k ≥ n, k = 0, r = 0 or s = 0), so four fail with probability
--- below 2^−776; `sign` then says none.
+-- One departure is a bound: RFC 6979 tries candidates for k until one is in [1, n − 1] and
+-- gives r ≠ 0, and the twin, which also asks s ≠ 0, tries at most `attempts` = 4, like the
+-- code. Modelling HMAC's output as uniform, a candidate fails (k ≥ n, k = 0, r = 0 or s = 0)
+-- with probability below 2^−194, so four fail with probability below 2^−776; `sign` then
+-- says none.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
 from native.Bool use eqb, leb, ltb
@@ -25,7 +27,7 @@ from Rattle.p384spec.specs.P384 use
     Gx, Gy, Point, add, affine, decode_point, i2os, infinity, n, os2i, valid_scalar, window_mul
 from Rattle.p384spec.specs.ModN use nadd, nmul, ninv
 
--- FIPS 186-5 §6.4.1 steps 1 to 3 (and §6.4.2 steps 2 to 4): H = SHA-384(M), and e the
+-- FIPS 186-5 §6.4.1 steps 1 and 2 (and §6.4.2 steps 2 and 3): H = SHA-384(M), and e the
 -- integer of its leftmost min(N, hashlen) = 384 bits, so of all of H, big-endian.
 abbrev pub hash_int : List ℕ → ℕ
 hash_int M = os2i (sha384 M)
@@ -58,14 +60,14 @@ drbg_d seed = drbg_e seed (hmac_sha384 (replicate 48 0) (replicate 48 1 ++ (0 �
 abbrev pub drbg_init : ℕ → List ℕ → List ℕ × List ℕ
 drbg_init x h1 = drbg_d (int2octets x ++ bits2octets h1)
 
--- The x-coordinate of R modulo n, which is r (FIPS 186-5 §6.4.1 steps 7 to 9); 0 for the
+-- The x-coordinate of R modulo n, which is r (FIPS 186-5 §6.4.1 steps 5 to 8); 0 for the
 -- point at infinity, which no k in [1, n − 1] gives, and which the signing then retries as
 -- it retries r = 0.
 abbrev pub x_mod_n : Point → ℕ
 x_mod_n infinity = 0
 x_mod_n (affine x y) = x % n
 
--- FIPS 186-5 §6.4.1 steps 7 to 11 for the candidate k, with R = kG: the signature (r, s),
+-- FIPS 186-5 §6.4.1 steps 4 to 11 for the candidate k, with R = kG: the signature (r, s),
 -- s = k⁻¹ (e + r d) mod n with the inverse by ModN's ninv; none if k is not in [1, n − 1],
 -- r = 0 or s = 0.
 abbrev pub signature_of : ℕ → ℕ → ℕ → Point → Option (ℕ × ℕ)
@@ -116,13 +118,13 @@ sign_hashed d h1 = sign_drbg d (os2i h1) (drbg_init d h1)
 unfoldable pub sign : List ℕ → List ℕ → Option (List ℕ)
 sign secret M = sign_hashed (os2i secret) (sha384 M)
 
--- FIPS 186-5 §6.4.2 steps 7 to 9: R = u1 G + u2 Q is rejected if it is the point at infinity,
--- and the signature is accepted exactly when x_R mod n is r.
+-- FIPS 186-5 §6.4.2 step 6, R = u1 G + u2 Q rejected if it is the point at infinity, and
+-- steps 7 to 9: the signature is accepted exactly when x_R mod n is r.
 abbrev pub accept : ℕ → Point → Bool
 accept r infinity = false
 accept r (affine x y) = eqb (x % n) r
 
--- Steps 5 to 7: w = s⁻¹ mod n, u1 = e w mod n, u2 = r w mod n, and R.
+-- Steps 4 to 6: w = s⁻¹ mod n, u1 = e w mod n, u2 = r w mod n, and R.
 abbrev pub sum_of : Point → ℕ → ℕ → ℕ → Point
 sum_of Q e r w = add (window_mul (nmul e w) (affine Gx Gy)) (window_mul (nmul r w) Q)
 
@@ -137,7 +139,7 @@ verify_point Q e sig =
 -- Signature verification (FIPS 186-5 §6.4.2) of the 96 octets `sig` = r ‖ s for the message M
 -- under the public key Q, encoded as `decode_point` takes it and validated by it (SP 800-186
 -- Appendix D.1.1.1: on the curve, coordinates below p, not the point at infinity); steps 2
--- to 4 are e, the integer of SHA-384(M).
+-- and 3 are e, the integer of SHA-384(M).
 unfoldable pub verify : List ℕ → List ℕ → List ℕ → Bool
 verify public M sig = elim (decode_point public) [ none ↦ false | some Q ↦ verify_point Q (hash_int M) sig ]
 
