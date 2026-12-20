@@ -1,0 +1,79 @@
+//! ECDSA on P-384 with SHA-384 (FIPS 186-5 §6.4), with the per-message secret k of RFC 6979
+//! §3.2, deterministic: the library's second public module. Its contracts cite the ECDSA twin,
+//! p384spec/specs/Ecdsa.antt, and the code-level specification, p384/specs/Ecdsa.antt, which
+//! is the twin with the code's scalar multiplication (the RCB formulas in projective
+//! coordinates, as for ECDH). Each function's first clause is unconditional; the `twin`
+//! clauses assume `RcbLaws` (p384/lemmas/Twin.antt), as ECDH's do.
+//!
+//! - `sign(secret, message, signature)`: r ‖ s, 48 octets each, big-endian.
+//! - `signature_to_der(signature, out)`: the DER Ecdsa-Sig-Value (RFC 3279 §2.2.3) of r ‖ s,
+//!   at most 104 octets, and its length.
+//! - `verify(public, message, signature)`, over r ‖ s; `verify_der(public, message, der)`,
+//!   over a DER signature, decoded strictly.
+//! - `public_key_valid(public)`: SP 800-186 D.1.1.1's partial validation of 04 ‖ x ‖ y.
+//!
+//! A signing key's public key is `crate::public_key`'s, as for ECDH.
+
+use crate::der;
+use crate::signing;
+use crate::verifying;
+
+ghost { use Rattle.p384spec.specs.Ecdsa as ecdsa };
+ghost { from native.List use length, replicate };
+ghost { from Rattle.p384.specs.Lemmas.Twin use RcbLaws };
+
+/// The signature of `message` under the private key d whose 48 octets, big-endian, are
+/// `secret`: FIPS 186-5 §6.4.1 with SHA-384 and RFC 6979's k, as r ‖ s. Returns false, and
+/// writes 96 zeros, if d is 0 or not below n, or if four candidates for k all fail (each
+/// fails with probability below 2^−194).
+pub fn sign(secret: &[u8; 48], message: &[u8], signature: &mut [u8; 96]) -> bool
+    ensures {
+        elim (specs.sign_rcb secret.now message.now) [
+          None ↦ (result ≡ false) × (signature.new ≡ replicate 96 0)
+        | Some v ↦ (result ≡ true) × (signature.new ≡ v)
+        ]
+    }
+    ensures twin {
+        RcbLaws → elim (ecdsa.sign secret.now message.now) [
+          None ↦ (result ≡ false) × (signature.new ≡ replicate 96 0)
+        | Some v ↦ (result ≡ true) × (signature.new ≡ v)
+        ]
+    }
+{
+    signing::sign(secret, message, signature)
+}
+
+/// The DER encoding of the signature r ‖ s, into the first `result` octets of `out`, the rest
+/// zero.
+pub fn signature_to_der(signature: &[u8; 96], out: &mut [u8; 104]) -> usize
+    ensures length { result ≡ length (ecdsa.der_of_raw signature.now) }
+    ensures bytes { out.new ≡ ecdsa.der_of_raw signature.now ++ replicate (104 - result) 0 }
+    ensures bound { result ≤ 104 }
+{
+    der::encode(signature, out)
+}
+
+/// Whether r ‖ s is a valid signature of `message` under the public key 04 ‖ x ‖ y:
+/// FIPS 186-5 §6.4.2, with the key validated first.
+pub fn verify(public: &[u8; 97], message: &[u8], signature: &[u8; 96]) -> bool
+    ensures { result ≡ specs.verify_rcb public.now message.now signature.now }
+    ensures twin { RcbLaws → result ≡ ecdsa.verify public.now message.now signature.now }
+{
+    verifying::verify(public, message, signature)
+}
+
+/// The same for a DER signature, which must be the DER encoding of its r and s: any other
+/// encoding is rejected.
+pub fn verify_der(public: &[u8; 97], message: &[u8], signature: &[u8]) -> bool
+    ensures { result ≡ specs.verify_der_rcb public.now message.now signature.now }
+    ensures twin { RcbLaws → result ≡ ecdsa.verify_der public.now message.now signature.now }
+{
+    verifying::verify_der(public, message, signature)
+}
+
+/// Whether 04 ‖ x ‖ y is a valid public key: x and y below p, and (x, y) on the curve.
+pub fn public_key_valid(public: &[u8; 97]) -> bool
+    ensures { result ≡ ecdsa.public_key_valid public.now }
+{
+    verifying::public_key_valid(public)
+}

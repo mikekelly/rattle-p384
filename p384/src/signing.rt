@@ -180,9 +180,7 @@ pub fn sign(secret: &[u8; 48], message: &[u8], signature: &mut [u8; 96]) -> bool
     let mut v: [u8; 48] = [0u8; 48];
     drbg(&seed, &mut k, &mut v);
     // RFC 6979 §3.2 step h, at most four candidates, each from V = HMAC_K(V); after a failed
-    // one, K = HMAC_K(V ‖ 0x00) and V = HMAC_K(V), both under the K of that candidate, as the
-    // twin's `attempt` has it. RFC 6979 computes that V under the new K: the two differ only
-    // after a failed candidate (probability below 2^−194), which no known answer reaches.
+    // one (step h.3), K = HMAC_K(V ‖ 0x00), then V = HMAC_K(V) under the new K.
     for c in 0usize..4usize {
         let mut v1: [u8; 48] = [0u8; 48];
         sha2::hmac_sha384(&k, &v, &mut v1);
@@ -195,7 +193,7 @@ pub fn sign(secret: &[u8; 48], message: &[u8], signature: &mut [u8; 96]) -> bool
         let mut k2: [u8; 48] = [0u8; 48];
         sha2::hmac_sha384(&k, &input, &mut k2);
         let mut v2: [u8; 48] = [0u8; 48];
-        sha2::hmac_sha384(&k, &v1, &mut v2);
+        sha2::hmac_sha384(&k2, &v1, &mut v2);
         k = k2;
         v = v2;
     }

@@ -121,9 +121,9 @@ sig-mod d e k R =
 -- A candidate that fails passes to the next attempt.
 attempt-miss : (c d e : ℕ) (K V : List ℕ)
     → signature_of d e (os2i (hmac_sha384 K V)) (kG_rcb (os2i (hmac_sha384 K V))) ≡ none
-    → attempt_rcb (suc c) d e K V ≡ attempt_rcb c d e (hmac_sha384 K (hmac_sha384 K V ++ [ 0 ])) (hmac_sha384 K (hmac_sha384 K V))
+    → attempt_rcb (suc c) d e K V ≡ attempt_rcb c d e (hmac_sha384 K (hmac_sha384 K V ++ [ 0 ])) (hmac_sha384 (hmac_sha384 K (hmac_sha384 K V ++ [ 0 ])) (hmac_sha384 K V))
 attempt-miss c d e K V h =
-    ap (λ o. first_some o (attempt_rcb c d e (hmac_sha384 K (hmac_sha384 K V ++ [ 0 ])) (hmac_sha384 K (hmac_sha384 K V)))) h
+    ap (λ o. first_some o (attempt_rcb c d e (hmac_sha384 K (hmac_sha384 K V ++ [ 0 ])) (hmac_sha384 (hmac_sha384 K (hmac_sha384 K V ++ [ 0 ])) (hmac_sha384 K V)))) h
 
 sign-unfold : (s M : List ℕ)
     → sign_rcb s M ≡ cond (valid_scalar (os2i s)) (raw_of (attempt_rcb 4 (os2i s) (os2i (sha384 M)) (drbg_init (os2i s) (sha384 M)).0 (drbg_init (os2i s) (sha384 M)).1)) none
@@ -380,12 +380,12 @@ signing-sign-loop-c-preserved known =
     let miss = attempt-miss (3 - c) D H K V (sym so-eq ∙ cf) in
     let k2 : known.borrow-hmac_sha384-2.new ≡ hmac_sha384 K (hmac_sha384 K V ++ [ 0 ]) =
         known.hmac_sha384-2.ensures.value ∙ ap (hmac_sha384 K) (known.retry_input-input.ensures.value ∙ ap (λ w. w ++ [ 0 ]) hv1) in
-    let v2 : known.borrow-hmac_sha384-3.new ≡ hmac_sha384 K (hmac_sha384 K V) =
-        known.hmac_sha384-3.ensures.value ∙ ap (hmac_sha384 K) hv1 in
+    let v2 : known.borrow-hmac_sha384-3.new ≡ hmac_sha384 (hmac_sha384 K (hmac_sha384 K V ++ [ 0 ])) (hmac_sha384 K V) =
+        known.hmac_sha384-3.ensures.value ∙ ap₂ hmac_sha384 k2 hv1 in
     let main : sign_rcb known.args.secret.now known.args.message.now
         ≡ raw_of (attempt_rcb (4 - (c + 1)) D H known.borrow-hmac_sha384-2.new known.borrow-hmac_sha384-3.new) =
         inv.4 ∙ ap (λ m. raw_of (attempt_rcb m D H K V)) sub ∙ ap raw_of miss
-        ∙ ap (λ m. raw_of (attempt_rcb m D H (hmac_sha384 K (hmac_sha384 K V ++ [ 0 ])) (hmac_sha384 K (hmac_sha384 K V)))) sub2
+        ∙ ap (λ m. raw_of (attempt_rcb m D H (hmac_sha384 K (hmac_sha384 K V ++ [ 0 ])) (hmac_sha384 (hmac_sha384 K (hmac_sha384 K V ++ [ 0 ])) (hmac_sha384 K V)))) sub2
         ∙ ap₂ (λ (a b : List ℕ). raw_of (attempt_rcb (4 - (c + 1)) D H a b)) (sym k2) (sym v2) in
     let le : c + 1 ≤ 4 = omega only (lt) in
     rw wa (le, inv.1, inv.2, inv.3, main)

@@ -476,7 +476,7 @@ def ecdsa():
         lines += theorem(f"{name}-V2", "... step g: V", f"hmac_sha384 {lst(K2)} {lst(V1)} ≡ {lst(V2)}", "hmac_sha384 replicate")
         lines += theorem(f"{name}-V3", "... step h: V, whose integer is k, RFC 6979's k", f"hmac_sha384 {lst(K2)} {lst(V2)} ≡ {lst(V3)}", "hmac_sha384 replicate")
         lines += theorem(f"{name}-R", "... R = kG", f"window_mul {hexa(k)} (affine Gx Gy) ≡ {point(R)}", "window_mul")
-        nxt = f"(λ (V1 : List ℕ). attempt 3 {hexa(d)} {hexa(e)} (hmac_sha384 {lst(K2)} (V1 ++ [ 0 ])) (hmac_sha384 {lst(K2)} V1))"
+        nxt = f"(λ (V1 : List ℕ). attempt 3 {hexa(d)} {hexa(e)} (hmac_sha384 {lst(K2)} (V1 ++ [ 0 ])) (hmac_sha384 (hmac_sha384 {lst(K2)} (V1 ++ [ 0 ])) V1))"
         lines += [f"-- {msg}: the signature (r, s), from the theorems above",
                   f"pub {name}-sign : sign {lst(D)} {lst(M)} ≡ some {lst(RS)}",
                   "unfolding sign",
@@ -600,7 +600,7 @@ def ecdsa_rcb():
         lines += theorem(f"{name}-V3", "... step h: V, whose integer is k, RFC 6979's k", f"hmac_sha384 {lst(K2)} {lst(V2)} ≡ {lst(V3)}", "hmac_sha384 replicate")
         lines += theorem(f"{name}-R", "... R = kG, by the RCB window and back to affine",
                          f"kG_rcb {hexa(k)} ≡ {point(R)}", "rcb_window_mul")
-        nxt = f"(λ (V1 : List ℕ). attempt_rcb 3 {hexa(d)} {hexa(e)} (hmac_sha384 {lst(K2)} (V1 ++ [ 0 ])) (hmac_sha384 {lst(K2)} V1))"
+        nxt = f"(λ (V1 : List ℕ). attempt_rcb 3 {hexa(d)} {hexa(e)} (hmac_sha384 {lst(K2)} (V1 ++ [ 0 ])) (hmac_sha384 (hmac_sha384 {lst(K2)} (V1 ++ [ 0 ])) V1))"
         lines += [f"-- {msg}: the signature (r, s), from the theorems above",
                   f"pub {name}-sign : sign_rcb {lst(D)} {lst(M)} ≡ some {lst(RS)}",
                   "unfolding sign_rcb",

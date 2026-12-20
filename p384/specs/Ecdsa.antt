@@ -30,7 +30,7 @@ candidate_rcb d e V1 next = first_some (signature_of d e (os2i V1) (kG_rcb (os2i
 abbrev pub attempt_rcb : ℕ → ℕ → ℕ → List ℕ → List ℕ → Option (ℕ × ℕ)
 attempt_rcb zero d e K V = none
 attempt_rcb (suc c) d e K V =
-    candidate_rcb d e (hmac_sha384 K V) (λ V1. attempt_rcb c d e (hmac_sha384 K (V1 ++ [ 0 ])) (hmac_sha384 K V1))
+    candidate_rcb d e (hmac_sha384 K V) (λ V1. attempt_rcb c d e (hmac_sha384 K (V1 ++ [ 0 ])) (hmac_sha384 (hmac_sha384 K (V1 ++ [ 0 ])) V1))
 
 abbrev pub sign_drbg_rcb : ℕ → ℕ → List ℕ × List ℕ → Option (List ℕ)
 sign_drbg_rcb d e KV = cond (valid_scalar d) (raw_of (attempt_rcb attempts d e KV.0 KV.1)) none

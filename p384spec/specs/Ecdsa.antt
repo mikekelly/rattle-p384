@@ -2,8 +2,8 @@
 --
 -- Written from the standards: signature generation and verification from FIPS 186-5
 -- (February 2023) §6.4.1 and §6.4.2, with the per-message secret k chosen deterministically
--- as RFC 6979 §3.2 says, with HMAC-SHA-384, and retried as RFC 6979 §3.4 says when r or s is
--- 0; and the DER encoding of a signature, Ecdsa-Sig-Value, the SEQUENCE of two INTEGERs of
+-- as RFC 6979 §3.2 says, with HMAC-SHA-384, the next candidate taken when k is not in
+-- [1, n − 1] or r is 0 (RFC 6979 §3.2 step h.3 and §3.4) and, here, also when s is 0; and the DER encoding of a signature, Ecdsa-Sig-Value, the SEQUENCE of two INTEGERs of
 -- RFC 3279 §2.2.3, by X.690's rules for DER. SHA-384 and HMAC-SHA-384 are rattle-sha2's
 -- twin (Rattle.fips180.specs), and the curve, its group law and the encodings of points are
 -- P384.antt's. docs/SPEC-REVIEW.md compares each definition with its source.
@@ -81,21 +81,20 @@ first_some (some a) b = some a
 
 -- RFC 6979 §3.2 step h, with §3.4: at most c candidates. Each sets V = HMAC_K(V), one block
 -- being enough since qlen = hlen, and takes k = bits2int(V), the integer of V. If k is in
--- [1, n − 1] and gives r ≠ 0 and s ≠ 0, the signature is (r, s); otherwise
--- K = HMAC_K(V ‖ 0x00), V = HMAC_K(V), and the next candidate.
+-- [1, n − 1] and gives r ≠ 0 and s ≠ 0, the signature is (r, s); otherwise (step h.3)
+-- K = HMAC_K(V ‖ 0x00), then V = HMAC_K(V) under that new K, and the next candidate.
 abbrev pub candidate : ℕ → ℕ → List ℕ → (List ℕ → Option (ℕ × ℕ)) → Option (ℕ × ℕ)
 candidate d e V1 next = first_some (signature_of d e (os2i V1) (window_mul (os2i V1) (affine Gx Gy))) (next V1)
 
 abbrev pub attempt : ℕ → ℕ → ℕ → List ℕ → List ℕ → Option (ℕ × ℕ)
 attempt zero d e K V = none
 attempt (suc c) d e K V =
-    candidate d e (hmac_sha384 K V) (λ V1. attempt c d e (hmac_sha384 K (V1 ++ [ 0 ])) (hmac_sha384 K V1))
+    candidate d e (hmac_sha384 K V) (λ V1. attempt c d e (hmac_sha384 K (V1 ++ [ 0 ])) (hmac_sha384 (hmac_sha384 K (V1 ++ [ 0 ])) V1))
 
 abbrev pub attempts : ℕ
 attempts = 4
 
--- The signature as 96 octets, r then s, 48 each, big-endian (the form that IEEE P1363 and
--- RFC 10073's raw use give it).
+-- The signature as 96 octets, r then s, 48 each, big-endian (IEEE 1363's form).
 abbrev pub raw_signature : ℕ → ℕ → List ℕ
 raw_signature r s = i2os 48 r ++ i2os 48 s
 

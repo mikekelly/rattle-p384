@@ -88,7 +88,7 @@ The sources, as read (their hashes are in [SOURCES.md](../SOURCES.md)):
   the projective form gives the twin's signatures and verdicts.
 - None of these reaches the retry of RFC 6979 §3.2 step h: the first candidate of both
   messages is good, and a candidate fails with probability below 2^−194. The retry is checked
-  by reading alone (ECDSA departure 1 and the defect below).
+  by reading alone (ECDSA departure 1), and the code's retry by its proof.
 - **Planted bugs**, each refused by `bazel build --keep_going //p384spec/kats //p384/kats` (for
   the code spec's, `//p384/kats`, the crate that depends on it) and then undone (`git diff`
   empty after each):
@@ -253,7 +253,7 @@ of 48 big-endian octets, `os2i`.
 | Step g: V = HMAC_K(V), with the K of step f (A.3.3 step 1.9) | `drbg_g V K = (K, hmac_sha384 K V)` | Yes; the state (K, V) is returned. |
 | Step h.1 and h.2: T empty; while tlen < qlen, V = HMAC_K(V), T = T ‖ V. Step h.3: k = bits2int(T) | In `attempt`, `candidate d e (hmac_sha384 K V) …`; in `candidate`, k = `os2i V1` | Yes: hlen = qlen, so one HMAC fills T, and bits2int(T) is T's integer. |
 | Step h.3: k is accepted if it is in [1, q − 1] and gives r ≠ 0 (§3.4: otherwise k is "unsuitable" and the loop goes on); FIPS A.3.3 step 4 loops while k = 0 or k ≥ n | `signature_of`: `valid_scalar k && not (eqb r 0) && not (eqb s 0)`; `first_some` keeps the first good candidate | k in [1, n − 1] and r ≠ 0: yes. The twin also moves on when s = 0: ECDSA departure 2. |
-| Step h.3, otherwise: K = HMAC_K(V ‖ 0x00), then V = HMAC_K(V) with that new K, and loop (FIPS A.3.3 steps 4.5 and 4.6) | `λ V1. attempt c d e (hmac_sha384 K (V1 ++ [ 0 ])) (hmac_sha384 K V1)` | **No.** The new V is computed with the old K: see the defect below. The new K is right. |
+| Step h.3, otherwise: K = HMAC_K(V ‖ 0x00), then V = HMAC_K(V) with that new K, and loop (FIPS A.3.3 steps 4.5 and 4.6) | `λ V1. attempt c d e (hmac_sha384 K (V1 ++ [ 0 ])) (hmac_sha384 (hmac_sha384 K (V1 ++ [ 0 ])) V1)` | Yes: the new V under the new K. (A first draft used the old K; this review found it, and the twin, the code-level specification, the code and its proofs were corrected before release. No vector distinguishes the two, since they differ only after a failed candidate.) |
 | RFC 6979 and FIPS A.3.3 loop until a candidate is good | `attempts = 4`; `attempt zero … = none` | ECDSA departure 1. |
 | FIPS 186-5 §6.4: integers modulo n | `ModN.antt`: `nadd x y = (x + y) % n`, `nmul x y = (x * y) % n`, `npow` by squaring and multiplying | `p384spec/lemmas/PowN.antt` proves `npow x b ≡ x ^ b % n`. |
 | FIPS 186-5 §6.4.1 step 4: k⁻¹ mod n by Appendix B.1 (extended Euclid; "Other (constant time) algorithms that produce an equivalent result may be used") | `ninv k = npow k (n - 2)` (`ModN.antt`) | k^(n − 2) is k⁻¹ for k in [1, n − 1] by Fermat's little theorem, which needs n prime; that is not proved here, as p's primality is not (departure 2 above). `signature_of` only keeps s when k is in [1, n − 1]. |
@@ -261,7 +261,7 @@ of 48 big-endian octets, `os2i`.
 | Step 9: s = k⁻¹(e + r·d) mod n | `nmul (ninv k) (nadd e (nmul r d))` | Yes: `nadd` and `nmul` reduce modulo n, and e (possibly ≥ n) is reduced with the sum. |
 | Step 11: if r = 0 or s = 0 and k is deterministic, output failure; with random k, choose another | Another candidate is tried | ECDSA departure 2. |
 | §6.4.1 input 2: d in [1, n − 1] | `sign_drbg d e KV = cond (valid_scalar d) … none` | The twin checks it: ECDSA departure 4. |
-| Step 12: output (r, s) | `raw_of`, `raw_signature r s = i2os 48 r ++ i2os 48 s` | r and s are below n < 256^48, so each fits 48 octets: the r ‖ s form of IEEE 1363. The comment also names "RFC 10073's raw use"; RFC 10073 §4 says instead that an ECDSA component signature "MUST be encoded as an Ecdsa-Sig-Value", that is in DER: the comment is wrong there (the definition is not). |
+| Step 12: output (r, s) | `raw_of`, `raw_signature r s = i2os 48 r ++ i2os 48 s` | r and s are below n < 256^48, so each fits 48 octets: the r ‖ s form of IEEE 1363. (RFC 10073 §4 has an ECDSA component signature encoded as an Ecdsa-Sig-Value, in DER: `der_of_raw`.) |
 | Signature generation, assembled | `sign_hashed d h1 = sign_drbg d (os2i h1) (drbg_init d h1)`; `sign secret M = sign_hashed (os2i secret) (sha384 M)` | Yes: e and h1 come from the same H. d is `os2i` of `secret`, whatever its length, as in `public_key` and `ecdh`; the code takes 48 octets. |
 | FIPS 186-5 §6.4.2 step 1: reject unless r and s are in [1, n − 1] | `verify_point`: r = `os2i (take 48 sig)`, s = `os2i (drop 48 sig)`, and `eqb (length sig) 96 && valid_scalar r && valid_scalar s` | Yes, for the 96-octet r ‖ s form; any other length is rejected. |
 | Steps 4 and 5: w = s⁻¹ mod n, u = e·w mod n, v = r·w mod n | `ninv s`, then `nmul e w`, `nmul r w` in `sum_of` | Yes; s is in [1, n − 1] when `ninv s` matters. |
@@ -274,32 +274,6 @@ of 48 big-endian octets, `os2i`.
 | DER has one encoding per value; a strict decoder accepts only that one | `der_decode S`: read r's length at octet 3 and s's at octet 5 + \|r\|, read the contents as unsigned integers, and accept only if r and s are below 256^48 and `der_signature r s` is S, octet for octet (`same`) | Yes. If S = `der_signature r s`, reading gives r and s back (a leading 00 does not change the integer), so S is accepted; if S is accepted, it is `der_signature` of what was read. Long-form or indefinite lengths, leading 00 or ff octets, a negative INTEGER (its re-encoding has a 00 more), an empty INTEGER (0 encodes as one octet), other tags and trailing octets are all rejected. |
 | | `der_of_raw`, `verify_der public M S` (decode, then `verify` of `raw_signature r s`) | Yes: for r, s below 256^48, `raw_signature r s` splits back into r and s. `verify` then rejects r or s of 0 or ≥ n. |
 | SP 800-186 D.1.1.1 | `public_key_valid public` | `decode_point` succeeds. |
-
-## ECDSA: a defect, the retry's V
-
-RFC 6979 §3.2 step h.3, when a candidate k is not suitable:
-
-    K = HMAC_K(V || 0x00)
-    V = HMAC_K(V)
-
-The second line uses the K just computed, as steps d to g do (and as FIPS 186-5 Appendix A.3.3
-steps 4.5 and 4.6, "Key = HMAC(Key, V || 0x00). V = HMAC(Key, V).").
-The twin's `attempt` computes the next V with the old K:
-
-    attempt (suc c) d e K V =
-        candidate d e (hmac_sha384 K V) (λ V1. attempt c d e (hmac_sha384 K (V1 ++ [ 0 ])) (hmac_sha384 K V1))
-
-and `attempt_rcb` in `p384/specs/Ecdsa.antt` copies it. The fix is to use the new K for V:
-
-    attempt (suc c) d e K V =
-        candidate d e (hmac_sha384 K V)
-          (λ V1. attempt c d e (hmac_sha384 K (V1 ++ [ 0 ])) (hmac_sha384 (hmac_sha384 K (V1 ++ [ 0 ])) V1))
-
-(likewise `attempt_rcb`), with the same change to the continuation that `ecdsa()` and
-`ecdsa_rcb()` in `tools/antt_kats.py` write into the signature theorems. The two differ only
-when the first candidate fails, which happens with probability below 2^−194; so no vector
-here, and no practical test, tells them apart, and the KATs pass either way. Until it is
-fixed, the twin's second to fourth candidates are not RFC 6979's.
 
 ## ECDSA: where it departs from the texts
 
@@ -340,5 +314,8 @@ fixed, the twin's second to fourth candidates are not RFC 6979's.
 scalar multiplication: `kG_rcb k` is `proj_to_affine (rcb_window_mul k (Gx, Gy, 1))`, and in
 verification u1 G + u2 Q is one `rcb_add` of the two windows' projective results, then
 affine (`sum_of_rcb`). Everything else is the twin's own definitions, imported, including
-the retry of the defect above (`attempt_rcb`). No lemma here yet states `sign_rcb ≡ sign` or
-`verify_rcb ≡ verify`; the 29 KATs check them on RFC 6979's inputs.
+`attempt_rcb`'s retry. `p384/lemmas/SignTwin.antt` proves `sign_rcb s M ≡ sign s M`, and
+`p384/lemmas/VerifyTwin.antt` proves `verify_rcb P M S ≡ verify P M S` and
+`verify_der_rcb P M S ≡ verify_der P M S`, for every input, given `RcbLaws` (from
+`window-good`, `to-affine` and, for u1 G + u2 Q, `add-good`); the 29 KATs check them on
+RFC 6979's inputs without it.

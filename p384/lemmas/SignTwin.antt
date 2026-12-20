@@ -46,7 +46,7 @@ attempt-is-twin L (suc c) d e K V =
     let V1 = hmac_sha384 K V in
     ap₂ first_some
       (ap (signature_of d e (os2i V1)) (kG-is-twin L (os2i V1)))
-      (attempt-is-twin L c d e (hmac_sha384 K (V1 ++ [ 0 ])) (hmac_sha384 K V1))
+      (attempt-is-twin L c d e (hmac_sha384 K (V1 ++ [ 0 ])) (hmac_sha384 (hmac_sha384 K (V1 ++ [ 0 ])) V1))
 
 sign_rcb-unfold : (s M : List ℕ)
     → sign_rcb s M ≡ cond (valid_scalar (os2i s)) (raw_of (attempt_rcb 4 (os2i s) (os2i (sha384 M)) (drbg_init (os2i s) (sha384 M)).0 (drbg_init (os2i s) (sha384 M)).1)) none
