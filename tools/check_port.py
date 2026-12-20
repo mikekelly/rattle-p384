@@ -1,24 +1,39 @@
 """Checks, mechanically, the claims of docs/PORTING.md that the port keeps its sources'
-statements.
+statements. It compares text, so it says that the port performs its sources' operations, on the
+same operands, in the same order; what those operations compute is the proofs' business.
 
     python3 -I tools/check_port.py
 
-- fiat-crypto (third_party/fiat-crypto/p384_64.rs against p384/src/fiat.rt). fiat's
-  out-parameters are first read as the port's tuples, and `(*IndexConst(a).index(i))` as
-  `a[i]`; the comparison is then of statements, as text:
-  * fiat_p384_square is fiat_p384_mul with arg1 for arg2;
-  * round 1 of fiat_p384_mul (x7 to x68) is the body of mul_round0;
-  * rounds 2 to 6 are the body of mul_round, once each round's variables are renamed in the
-    order of their first use, and round 2's `(x68 as u64)` is read as the previous round's
-    sum of carries, which mul_round0 returns as its seventh word;
-  * the end of fiat_p384_mul (x454 to x473) is the body of reduce, and so is the end of
-    fiat_p384_add (x13 to x32), with `(x12 as u64)` for x453; the rest of fiat_p384_add is the
-    port's;
-  * fiat_p384_sub and fiat_p384_nonzero are the port's, statement for statement.
-- AUCurves (third_party/aucurves/p384-safe-rust/src/g1_a3_extracted.rs against
-  p384/src/curve.rt): the field operations of p384_g1_add_a3_extracted and
-  p384_g1_double_a3_extracted, with their operands, are those of curve::add and curve::double,
-  in the same order.
+fiat-crypto (third_party/fiat-crypto/p384_64.rs against p384/src/fiat.rt). fiat's
+out-parameters are read as the port's tuples, `(*IndexConst(a).index(i))` as `a[i]`, and its
+six stores to out1 as one final `*out1 = [...]` in the order of their indices. The port's calls
+of mul_round0, mul_round and reduce are inlined: each callee's statements, with its scalar
+parameter replaced by the caller's argument, each load `let x: u64 = acc[i];` replaced by the
+i-th word that the caller passed (so a round reads the words that the round before returned,
+in the order returned), and its other variables given fresh names; the words that it returns
+become the caller's. Each function so rebuilt is compared with fiat's, statement by statement
+as text, up to a consistent renaming of variables (every name replaced by the order of its
+first appearance in the function):
+  * fiat_p384_mul is mul: all 251 statements, `arg1`'s six loads and the six stores;
+  * fiat_p384_square is fiat_p384_mul with arg1 for arg2, and the port's square is the one
+    call `mul(out1, arg1, arg1)`;
+  * fiat_p384_add is add, with reduce inlined; fiat_p384_sub is sub;
+  * fiat_p384_nonzero is nonzero, up to the parentheses around its one expression.
+
+AUCurves (third_party/aucurves/p384-safe-rust/src/g1_a3_extracted.rs against
+p384/src/curve.rt), for p384_g1_add_a3_extracted and p384_g1_double_a3_extracted. Every line of
+both bodies must be of a known form, so nothing goes uncompared:
+  * the field operations, with their operands, in order: 43 and 34 of them;
+  * the variables, in the order declared (each extracted buffer is declared zeroed; the port
+    declares the inputs and cB by their values, and the temporaries zeroed);
+  * which coordinate of which argument each input is read from, and which variable each
+    coordinate of `out` is written from;
+  * the `cB` literal, its 48 bytes read as six little-endian words, is field::B_MONT.
+
+Not compared, and checked by reading (docs/PORTING.md): the contracts, comments and
+attributes; fiat's helpers addcarryx_u64, subborrowx_u64, mulx_u64 and cmovznz_u64, whose
+port is described there; the constants other than B_MONT, whose values are proved; and the
+scalar multiplication (p384/src/scalar.rt), whose changes are listed there.
 
 It prints what it compared and exits 1 at the first difference.
 """
@@ -32,6 +47,7 @@ FIAT = os.path.join(ROOT, "third_party", "fiat-crypto", "p384_64.rs")
 PORT = os.path.join(ROOT, "p384", "src", "fiat.rt")
 EXTRACTED = os.path.join(ROOT, "third_party", "aucurves", "p384-safe-rust", "src", "g1_a3_extracted.rs")
 CURVE = os.path.join(ROOT, "p384", "src", "curve.rt")
+FIELD = os.path.join(ROOT, "p384", "src", "field.rt")
 
 
 def body(text, signature):
@@ -42,9 +58,23 @@ def body(text, signature):
     return [line.strip() for line in text[start:end].split("\n") if line.strip()]
 
 
+def items(text):
+    """The items of `[a, b, (c as u64)]`, split at its top-level commas."""
+    assert text[0] == "[" and text[-1] == "]", text
+    out, depth, current = [], 0, ""
+    for ch in text[1:-1]:
+        if ch == "," and depth == 0:
+            out.append(current.strip())
+            current = ""
+            continue
+        depth += (ch in "([") - (ch in ")]")
+        current += ch
+    return out + [current.strip()]
+
+
 def fiat_statements(name):
-    """fiat's statements, its out-parameters read as tuples."""
-    lines, pending, out = body(open(FIAT).read(), f"pub const fn {name}("), [], []
+    """fiat's statements, its out-parameters read as tuples and its stores as one."""
+    lines, pending, out, stores = body(open(FIAT).read(), f"pub const fn {name}("), [], [], []
     for line in lines:
         m = re.match(r"let mut (x\d+): (\w+) = 0;", line)
         if m:
@@ -65,18 +95,74 @@ def fiat_statements(name):
             pending = []
             continue
         assert not pending, (pending, line)
-        if line.startswith("*IndexConst(&mut out1)") or line.startswith("*out1 ="):
+        m = re.match(r"\*IndexConst\(&mut out1\)\.index_mut\((\d)\) = (x\d+);", line)
+        if m:
+            stores.append((int(m.group(1)), m.group(2)))
+            continue
+        m = re.match(r"\*out1 = (x\d+);", line)
+        if m:
+            out.append(f"return {m.group(1)}")
             continue
         out.append(line.replace("fiat_p384_u1", "u8"))
+    if stores:
+        assert [i for i, _ in stores] == list(range(6)), stores
+        out.append("*out1 = [" + ", ".join(v for _, v in stores) + "]")
     return out
 
 
-def port_statements(signature):
-    text = open(PORT).read()
-    return [line for line in body(text, signature)
-            if not line.startswith("*out1")
-            and not re.match(r"let x\d+: u64 = (acc|arg1)\[\d\];", line)
-            and not line.startswith("[")]
+class Port:
+    """The port's fiat.rt, with its calls of mul_round0, mul_round and reduce inlined."""
+
+    def __init__(self):
+        self.text = open(PORT).read()
+        self.calls = 0
+
+    def inline(self, name, args):
+        signature = re.search(rf"\nfn {name}\((.*?)\)", self.text).group(1)
+        params = [p.split(":")[0].strip() for p in signature.split(", ")]
+        assert len(params) == len(args), (name, args)
+        self.calls += 1
+        binding, acc = {}, None
+        for param, arg in zip(params, args):
+            if param == "acc":
+                acc = arg
+            elif param.startswith("arg"):
+                assert arg == param, (name, param, arg)
+            else:
+                binding[param] = arg
+        statements, result = [], None
+        for line in body(self.text, f"fn {name}("):
+            m = re.match(r"let (x\d+): u64 = acc\[(\d)\];", line)
+            if m:
+                binding[m.group(1)] = acc[int(m.group(2))]
+            elif line.startswith("["):
+                result = items(line)
+            else:
+                statements.append(line)
+        offset = 1000 * self.calls
+
+        def fresh(m):
+            return binding.get(m.group(0), f"x{offset + int(m.group(0)[1:])}")
+        return ([re.sub(r"\bx\d+\b", fresh, line) for line in statements],
+                [re.sub(r"\bx\d+\b", fresh, word) for word in result])
+
+    def statements(self, signature):
+        out, words = [], {}
+        for line in body(self.text, signature):
+            m = re.match(r"let (r\d): \[u64; 7\] = (mul_round0|mul_round)\((.*)\);", line)
+            if m:
+                args = [words[a[1:]] if a.startswith("&r") else a for a in m.group(3).split(", ")]
+                inlined, words[m.group(1)] = self.inline(m.group(2), args)
+                out += inlined
+                continue
+            m = re.match(r"\*out1 = reduce\(&(.*)\)$", line)
+            if m:
+                acc = words[m.group(1)] if m.group(1) in words else items(m.group(1))
+                inlined, result = self.inline("reduce", [acc])
+                out += inlined + ["*out1 = [" + ", ".join(result) + "]"]
+                continue
+            out.append("return x1" if line == "x1" else line)
+        return out
 
 
 def canon(lines):
@@ -94,45 +180,101 @@ def check(what, ok):
         sys.exit(1)
 
 
+COPY_IN = re.compile(r"for i in 0u64\.\.48u64 \{\s*let bv: u64 = (arg\d)\[\(\(i\.wrapping_add\((0|48|96)u64\)\)\) as usize\] as u64;"
+                     r"\s*(\w+)\[\(i\) as usize\] = \(bv\) as u8\s*\};")
+COPY_OUT = re.compile(r"for i in 0u64\.\.48u64 \{\s*let bv: u64 = (\w+)\[\(i\) as usize\] as u64;"
+                      r"\s*out\[\(\(i\.wrapping_add\((0|48|96)u64\)\)\) as usize\] = \(bv\) as u8\s*\};")
+
+
+def extracted_parts(fn):
+    """The extracted function's variables, inputs, cB bytes, field operations and outputs;
+    every line of its body must be one of these."""
+    text = open(EXTRACTED).read()
+    start = text.index(f"pub fn {fn}(")
+    start = text.index("{\n", start) + 2
+    text = text[start:text.index("\n}\n", start)]
+    inputs = [(var, arg, int(offset) // 48) for arg, offset, var in COPY_IN.findall(text)]
+    outputs = [(var, int(offset) // 48) for var, offset in COPY_OUT.findall(text)]
+    text = COPY_OUT.sub("", COPY_IN.sub("", text))
+    declared, ops, cb = [], [], None
+    for line in (line.strip() for line in text.split("\n") if line.strip()):
+        m = re.fullmatch(r"let mut (\w+): \[u8; 48\] = \[0; 48\];", line)
+        if m:
+            declared.append(m.group(1))
+            continue
+        m = re.fullmatch(r"unsafe \{ p384_fp_(\w+)\((\w+)\.as_mut_ptr\(\), (\w+)\.as_ptr\(\), (\w+)\.as_ptr\(\)\) \};", line)
+        if m:
+            ops.append(m.groups())
+            continue
+        m = re.fullmatch(r"cB\.copy_from_slice\(&\[(.*)\]\);", line)
+        if m:
+            assert cb is None
+            cb = [int(byte.strip().removesuffix("u8")) for byte in m.group(1).split(",")]
+            continue
+        raise SystemExit(f"DIFFERENT: a line of {fn} of no known form: {line}")
+    return declared, inputs, cb, ops, outputs
+
+
+def port_parts(signature):
+    """The same of curve.rt's function; every line of its body must be one of these."""
+    declared, inputs, cb, ops, outputs = [], [], None, [], None
+    for line in body(open(CURVE).read(), signature):
+        m = re.fullmatch(r"let (\w+): fe = (arg\d)\.(\d);", line)
+        if m:
+            declared.append(m.group(1))
+            inputs.append((m.group(1), m.group(2), int(m.group(3))))
+            continue
+        if line == "let cB: fe = field::B_MONT;":
+            declared.append("cB")
+            cb = "B_MONT"
+            continue
+        m = re.fullmatch(r"let mut (\w+): fe = \[0u64; 6\];", line)
+        if m:
+            declared.append(m.group(1))
+            continue
+        m = re.fullmatch(r"fiat::(\w+)\(&mut (\w+), &(\w+), &(\w+)\);", line)
+        if m:
+            ops.append(m.groups())
+            continue
+        m = re.fullmatch(r"\*out = \((\w+), (\w+), (\w+)\)", line)
+        if m:
+            outputs = [(var, i) for i, var in enumerate(m.groups())]
+            continue
+        raise SystemExit(f"DIFFERENT: a line of curve::{signature[7:-1]} of no known form: {line}")
+    return declared, inputs, cb, ops, outputs
+
+
 def main():
     mul = fiat_statements("fiat_p384_mul")
     square = fiat_statements("fiat_p384_square")
     check("fiat_p384_square is fiat_p384_mul with arg1 for arg2",
           [line.replace("arg2", "arg1") for line in mul] == square)
-
-    starts = [i for i, line in enumerate(mul) if re.search(r"mulx_u64\(x\d+, arg2\[5\]\)", line)]
-    final = next(i for i, line in enumerate(mul) if "subborrowx" in line)
-    assert len(starts) == 6
-    rounds = [mul[s:e] for s, e in zip(starts, starts[1:] + [final])]
-    check("round 1 of fiat_p384_mul is mul_round0", rounds[0] == port_statements("fn mul_round0("))
-    later = canon(port_statements("fn mul_round("))
-    check("round 2 of fiat_p384_mul is mul_round, with (x68 as u64) as its seventh word",
-          canon([line.replace("(x68 as u64)", "x68") for line in rounds[1]]) == later)
-    for k in range(2, 6):
-        check(f"round {k + 1} of fiat_p384_mul is mul_round", canon(rounds[k]) == later)
-    reduce = port_statements("fn reduce(")
-    check("the end of fiat_p384_mul (x454 to x473) is reduce", mul[final:] == reduce)
-
-    add = fiat_statements("fiat_p384_add")
-    port_add = port_statements("pub fn add(")
-    check("the additions of fiat_p384_add (x1 to x12) are add's", add[:6] == port_add)
-    tail = [line.replace("(x12 as u64)", "x12") for line in add[6:]]
-    check("the end of fiat_p384_add (x13 to x32) is reduce, with (x12 as u64) for x453",
-          canon(["x1 x3 x5 x7 x9 x11 x12"] + tail) == canon(["x441 x443 x445 x447 x449 x451 x453"] + reduce))
-    check("fiat_p384_sub is sub", fiat_statements("fiat_p384_sub") == port_statements("pub fn sub("))
+    port = Port()
+    rebuilt = port.statements("pub fn mul(")
+    check(f"fiat_p384_mul ({len(mul) - 1} statements, then the stores) is mul, with mul_round0, five calls of "
+          f"mul_round and reduce inlined", len(mul) == 252 and canon(mul) == canon(rebuilt))
+    check("the port's square is mul(out1, arg1, arg1)", body(port.text, "pub fn square(") == ["mul(out1, arg1, arg1)"])
+    check("fiat_p384_add is add, with reduce inlined", canon(fiat_statements("fiat_p384_add")) == canon(port.statements("pub fn add(")))
+    check("fiat_p384_sub is sub", canon(fiat_statements("fiat_p384_sub")) == canon(port.statements("pub fn sub(")))
     check("fiat_p384_nonzero is nonzero",
           [line.replace("let x1: u64 = (", "let x1: u64 = ").replace("])))));", "]))));")
-           for line in fiat_statements("fiat_p384_nonzero")] == port_statements("pub fn nonzero(")[:1])
+           for line in fiat_statements("fiat_p384_nonzero")] == port.statements("pub fn nonzero("))
 
-    extracted = open(EXTRACTED).read()
-    curve = open(CURVE).read()
-    for fn, port_fn in [("p384_g1_add_a3_extracted", "pub fn add("), ("p384_g1_double_a3_extracted", "pub fn double(")]:
-        i = extracted.index(f"pub fn {fn}")
-        src = re.findall(r"p384_fp_(\w+)\((\w+)\.as_mut_ptr\(\), (\w+)\.as_ptr\(\), (\w+)\.as_ptr\(\)\)",
-                         extracted[i:extracted.index("\n}\n", i)])
-        j = curve.index(port_fn)
-        ours = re.findall(r"fiat::(\w+)\(&mut (\w+), &(\w+), &(\w+)\)", curve[j:curve.index("\n}\n", j)])
-        check(f"the {len(src)} field operations of {fn} are curve::{port_fn[7:-1]}'s", src == ours)
+    b_mont = re.search(r"pub const B_MONT: fe = \[(.*?)\];", open(FIELD).read(), re.S).group(1)
+    b_mont = [int(word.strip().removesuffix("u64"), 16) for word in b_mont.split(",") if word.strip()]
+    for fn, signature, count in [("p384_g1_add_a3_extracted", "pub fn add(", 43),
+                                 ("p384_g1_double_a3_extracted", "pub fn double(", 34)]:
+        declared, inputs, cb, ops, outputs = extracted_parts(fn)
+        port_declared, port_inputs, port_cb, port_ops, port_outputs = port_parts(signature)
+        name = f"curve::{signature[7:-1]}"
+        check(f"the {count} field operations of {fn}, with their operands, are {name}'s, in order",
+              len(ops) == count and ops == port_ops)
+        check(f"the {len(declared)} variables of {fn} are {name}'s, in the order declared", declared == port_declared)
+        check(f"{name} reads {', '.join(f'{v} from {a}.{i}' for v, a, i in inputs)} and writes "
+              f"{', '.join(v for v, _ in outputs)} to out, as {fn} does", inputs == port_inputs and outputs == port_outputs)
+        words = [int.from_bytes(bytes(cb[8 * i:8 * i + 8]), "little") for i in range(6)]
+        check(f"the cB literal of {fn}, read as six little-endian words, is field::B_MONT",
+              port_cb == "B_MONT" and len(cb) == 48 and words == b_mont)
 
 
 if __name__ == "__main__":
