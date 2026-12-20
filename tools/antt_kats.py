@@ -9,12 +9,13 @@ twin, each proved by `refl`, so that AnTT's kernel runs the specification on the
   shared secret where the result is "valid", and `none` where it is "invalid". The one
   "acceptable" test, a compressed point, is stated as `none` too: TLS 1.3 sends uncompressed
   points only, and the twin decodes no other form.
-- Group.antt: the base point is on the curve, and nG is the point at infinity.
+- Group.antt: the base point is on the curve, nG is the point at infinity, and (n − 1)G is −G.
 
 It also writes p384/kats/specs/*.antt: the same CAVP and Wycheproof vectors as theorems about
 `public_key_rcb` and `ecdh_rcb` (p384/specs/Ecdh.antt), the specification that the code's
 `public_key` and `ecdh` are proved to compute, whose scalar multiplication is the code's
-4-bit window over the RCB formulas in projective coordinates.
+4-bit window over the RCB formulas in projective coordinates; and in Group.antt, nG and (n − 1)G
+by those formulas.
 """
 
 import os
@@ -96,7 +97,8 @@ def wycheproof(part, tests, form=lambda t: t, out=OUT, imports="from Rattle.p384
 
 def group():
     lines = HEADER + [
-        "from Rattle.p384spec.specs.P384 use Gx, Gy, affine, infinity, n, on_curve, window_mul",
+        "from Rattle.p384spec.specs.P384 use Gx, Gy, affine, infinity, n, on_curve, p, window_mul",
+        "from Prim.Native.Nat use ◌-◌",
         "from std.Bool use true",
         "from std.Path use refl, ◌≡◌",
         "",
@@ -104,7 +106,24 @@ def group():
     lines += theorem("base-on-curve", "SP 800-186 §3.2.1.4: G = (Gx, Gy) is on the curve", "on_curve Gx Gy ≡ true", "on_curve")
     lines += theorem("base-order", "SP 800-186 §3.2.1.4: G has order n, so nG is the point at infinity",
                      "window_mul n (affine Gx Gy) ≡ infinity", "window_mul")
+    lines += theorem("base-negative", "(n − 1)G is −G = (Gx, p − Gy)",
+                     "window_mul (n - 1) (affine Gx Gy) ≡ affine Gx (p - Gy)", "window_mul")
     return write("Group.antt", lines)
+
+
+def group_rcb():
+    lines = HEADER + [
+        "from Rattle.p384spec.specs.P384 use Gx, Gy, affine, infinity, n, p",
+        "from Rattle.p384.specs.Rcb use proj_to_affine, rcb_window_mul",
+        "from Prim.Native.Nat use ◌-◌",
+        "from std.Path use refl, ◌≡◌",
+        "",
+    ]
+    lines += theorem("base-order", "nG is the point at infinity: the last addition is (n − 1)G + G = −G + G",
+                     "proj_to_affine (rcb_window_mul n (Gx, Gy, 1)) ≡ infinity", "rcb_window_mul")
+    lines += theorem("base-negative", "(n − 1)G is −G = (Gx, p − Gy)",
+                     "proj_to_affine (rcb_window_mul (n - 1) (Gx, Gy, 1)) ≡ affine Gx (p - Gy)", "rcb_window_mul")
+    return write("Group.antt", lines, OUT_RCB)
 
 
 def main():
@@ -120,7 +139,7 @@ def main():
     imports = ("from Rattle.p384spec.specs.P384 use decode_point\n"
                "from Rattle.p384.specs.Ecdh use ecdh_rcb, public_key_rcb\n"
                "from Rattle.p384.specs.Rcb use rcb_window_mul")
-    counts = {"Cavp.antt": cavp(rcb, OUT_RCB, imports)}
+    counts = {"Cavp.antt": cavp(rcb, OUT_RCB, imports), "Group.antt": group_rcb()}
     for i, part in enumerate(parts, 1):
         counts[f"Wycheproof{i}.antt"] = wycheproof(i, part, rcb, OUT_RCB, imports)
     with open(os.path.join(OUT_RCB, "Lib.antt"), "w") as f:
