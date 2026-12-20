@@ -1,0 +1,81 @@
+-- The arithmetic of fiat-crypto's word-by-word Montgomery multiplication for P-384, about
+-- numbers alone: these lemmas cite no goal.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from native.List use get_elem?
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.p384.specs.Field use eval, eval7
+
+-- A row: a times six words b0 … b5, as fiat computes it. The six products give their low and
+-- high words; the low word of the first is the row's first word, and each later word adds a
+-- high word to the next low word with the carry, up to a top word that takes the last carry
+-- and the last high word.
+pub row : {a b0 b1 b2 b3 b4 b5 l0 h0 l1 h1 l2 h2 l3 h3 l4 h4 l5 h5 s1 c1 s2 c2 s3 c3 s4 c4 s5 c5 top : ℕ}
+    → l0 + 2 ^ 64 * h0 ≡ a * b0 → l1 + 2 ^ 64 * h1 ≡ a * b1 → l2 + 2 ^ 64 * h2 ≡ a * b2
+    → l3 + 2 ^ 64 * h3 ≡ a * b3 → l4 + 2 ^ 64 * h4 ≡ a * b4 → l5 + 2 ^ 64 * h5 ≡ a * b5
+    → s1 + 2 ^ 64 * c1 ≡ 0 + h0 + l1 → s2 + 2 ^ 64 * c2 ≡ c1 + h1 + l2 → s3 + 2 ^ 64 * c3 ≡ c2 + h2 + l3
+    → s4 + 2 ^ 64 * c4 ≡ c3 + h3 + l4 → s5 + 2 ^ 64 * c5 ≡ c4 + h4 + l5 → top ≡ c5 + h5
+    → l0 + 2 ^ 64 * s1 + 2 ^ 128 * s2 + 2 ^ 192 * s3 + 2 ^ 256 * s4 + 2 ^ 320 * s5 + 2 ^ 384 * top
+      ≡ a * (b0 + 2 ^ 64 * b1 + 2 ^ 128 * b2 + 2 ^ 192 * b3 + 2 ^ 256 * b4 + 2 ^ 320 * b5)
+row e0 e1 e2 e3 e4 e5 f1 f2 f3 f4 f5 t = omega
+
+-- Seven words added to seven, with carries: the sum, with the last carry as an eighth word.
+pub add7 : {u0 u1 u2 u3 u4 u5 u6 v0 v1 v2 v3 v4 v5 v6 s0 s1 s2 s3 s4 s5 s6 c0 c1 c2 c3 c4 c5 c6 : ℕ}
+    → s0 + 2 ^ 64 * c0 ≡ 0 + u0 + v0 → s1 + 2 ^ 64 * c1 ≡ c0 + u1 + v1 → s2 + 2 ^ 64 * c2 ≡ c1 + u2 + v2
+    → s3 + 2 ^ 64 * c3 ≡ c2 + u3 + v3 → s4 + 2 ^ 64 * c4 ≡ c3 + u4 + v4 → s5 + 2 ^ 64 * c5 ≡ c4 + u5 + v5
+    → s6 + 2 ^ 64 * c6 ≡ c5 + u6 + v6
+    → s0 + 2 ^ 64 * s1 + 2 ^ 128 * s2 + 2 ^ 192 * s3 + 2 ^ 256 * s4 + 2 ^ 320 * s5 + 2 ^ 384 * s6 + 2 ^ 448 * c6
+      ≡ (u0 + 2 ^ 64 * u1 + 2 ^ 128 * u2 + 2 ^ 192 * u3 + 2 ^ 256 * u4 + 2 ^ 320 * u5 + 2 ^ 384 * u6)
+        + (v0 + 2 ^ 64 * v1 + 2 ^ 128 * v2 + 2 ^ 192 * v3 + 2 ^ 256 * v4 + 2 ^ 320 * v5 + 2 ^ 384 * v6)
+add7 e0 e1 e2 e3 e4 e5 e6 = omega
+
+-- The reduction step clears the low word: m is the low word of s · (2^32 + 1), which is
+-- s · (−p⁻¹) mod 2^64, and the low word of m · p is m · (2^32 − 1) mod 2^64, since p ≡ 2^32 − 1
+-- (mod 2^64). So s plus it is 0 mod 2^64: s + s · (2^64 − 1) = s · 2^64.
+pub low-zero : {s m h l k z c : ℕ} → m + 2 ^ 64 * h ≡ s * 4294967297 → l + 2 ^ 64 * k ≡ m * 4294967295
+    → z + 2 ^ 64 * c ≡ 0 + s + l → z < 2 ^ 64 → z ≡ 0
+low-zero em el ez hz = omega
+
+-- The number that six words read one by one stand for.
+pub eval-of : (l : List ℕ) {w0 w1 w2 w3 w4 w5 : ℕ}
+    → get_elem? l 0 ≡ some w0 → get_elem? l 1 ≡ some w1 → get_elem? l 2 ≡ some w2
+    → get_elem? l 3 ≡ some w3 → get_elem? l 4 ≡ some w4 → get_elem? l 5 ≡ some w5
+    → eval l ≡ w0 + 2 ^ 64 * w1 + 2 ^ 128 * w2 + 2 ^ 192 * w3 + 2 ^ 256 * w4 + 2 ^ 320 * w5
+eval-of (x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ x5 ∷ l) {w0} {w1} {w2} {w3} {w4} {w5} e0 e1 e2 e3 e4 e5 =
+    let q0 : x0 ≡ w0 = cc e0 in
+    let q1 : x1 ≡ w1 = cc e1 in
+    let q2 : x2 ≡ w2 = cc e2 in
+    let q3 : x3 ≡ w3 = cc e3 in
+    let q4 : x4 ≡ w4 = cc e4 in
+    let q5 : x5 ≡ w5 = cc e5 in
+    rw (q0, q1, q2, q3, q4, q5) refl
+eval-of [] e0 e1 e2 e3 e4 e5 = absurd (cc e0)
+eval-of (x0 ∷ []) e0 e1 e2 e3 e4 e5 = absurd (cc e1)
+eval-of (x0 ∷ x1 ∷ []) e0 e1 e2 e3 e4 e5 = absurd (cc e2)
+eval-of (x0 ∷ x1 ∷ x2 ∷ []) e0 e1 e2 e3 e4 e5 = absurd (cc e3)
+eval-of (x0 ∷ x1 ∷ x2 ∷ x3 ∷ []) e0 e1 e2 e3 e4 e5 = absurd (cc e4)
+eval-of (x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ []) e0 e1 e2 e3 e4 e5 = absurd (cc e5)
+
+-- The same for seven words.
+pub eval7-of : (l : List ℕ) {w0 w1 w2 w3 w4 w5 w6 : ℕ}
+    → get_elem? l 0 ≡ some w0 → get_elem? l 1 ≡ some w1 → get_elem? l 2 ≡ some w2
+    → get_elem? l 3 ≡ some w3 → get_elem? l 4 ≡ some w4 → get_elem? l 5 ≡ some w5 → get_elem? l 6 ≡ some w6
+    → eval7 l ≡ w0 + 2 ^ 64 * w1 + 2 ^ 128 * w2 + 2 ^ 192 * w3 + 2 ^ 256 * w4 + 2 ^ 320 * w5 + 2 ^ 384 * w6
+eval7-of (x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ x5 ∷ x6 ∷ l) {w0} {w1} {w2} {w3} {w4} {w5} {w6} e0 e1 e2 e3 e4 e5 e6 =
+    let q0 : x0 ≡ w0 = cc e0 in
+    let q1 : x1 ≡ w1 = cc e1 in
+    let q2 : x2 ≡ w2 = cc e2 in
+    let q3 : x3 ≡ w3 = cc e3 in
+    let q4 : x4 ≡ w4 = cc e4 in
+    let q5 : x5 ≡ w5 = cc e5 in
+    let q6 : x6 ≡ w6 = cc e6 in
+    rw (q0, q1, q2, q3, q4, q5, q6) refl
+eval7-of [] e0 e1 e2 e3 e4 e5 e6 = absurd (cc e0)
+eval7-of (x0 ∷ []) e0 e1 e2 e3 e4 e5 e6 = absurd (cc e1)
+eval7-of (x0 ∷ x1 ∷ []) e0 e1 e2 e3 e4 e5 e6 = absurd (cc e2)
+eval7-of (x0 ∷ x1 ∷ x2 ∷ []) e0 e1 e2 e3 e4 e5 e6 = absurd (cc e3)
+eval7-of (x0 ∷ x1 ∷ x2 ∷ x3 ∷ []) e0 e1 e2 e3 e4 e5 e6 = absurd (cc e4)
+eval7-of (x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ []) e0 e1 e2 e3 e4 e5 e6 = absurd (cc e5)
+eval7-of (x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ x5 ∷ []) e0 e1 e2 e3 e4 e5 e6 = absurd (cc e6)

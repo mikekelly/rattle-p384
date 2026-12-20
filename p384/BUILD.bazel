@@ -1,0 +1,12 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# P-384 ECDH: the field arithmetic ported from fiat-crypto, the point arithmetic from AUCurves,
+# with contracts proved against the twin in //p384spec.
+rattle_library(
+    name = "p384",
+    deps = [
+        "//p384spec",
+        "@rattle//library/std",
+    ],
+    visibility = ["//visibility:public"],
+)

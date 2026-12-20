@@ -1,0 +1,43 @@
+-- From words in the Montgomery domain to elements of GF(p): what the contracts' two forms of
+-- each field operation have to do with each other. These lemmas cite no goal.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Nat use mod-mul-mod, mul-mod
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.p384.specs.Field use R_inv
+from Rattle.p384spec.specs.P384 use fadd, fmul, fsub, p
+
+-- A Montgomery product o = a · b · R⁻¹ stands for the product of what a and b stand for.
+pub feval-mul : (o a b : ℕ) → o ≡ a * b * R_inv % p → o * R_inv % p ≡ fmul (a * R_inv % p) (b * R_inv % p)
+feval-mul o a b h =
+    let e : a * b * R_inv * R_inv ≡ a * R_inv * (b * R_inv) = omega in
+    ap (λ x. x * R_inv % p) h ∙ mod-mul-mod (a * b * R_inv) R_inv p ∙ ap (λ x. x % p) e ∙ mul-mod (a * R_inv) (b * R_inv) p
+
+-- A sum or difference modulo p stands for the sum or difference of what a and b stand for.
+pub feval-add : (o a b : ℕ) → o ≡ (a + b) % p → o * R_inv % p ≡ fadd (a * R_inv % p) (b * R_inv % p)
+feval-add o a b h = omega
+
+pub feval-sub : (o a b : ℕ) → b < p → o ≡ (a + p - b) % p → o * R_inv % p ≡ fsub (a * R_inv % p) (b * R_inv % p)
+feval-sub o a b hb h = omega
+
+-- Six rounds of Montgomery multiplication, each adding a word of a times b and a multiple of
+-- p, then dividing by 2^64, and a reduction modulo p: the result is a · b · R⁻¹ mod p.
+pub mont-compose : {a b x6 x1 x2 x3 x4 x5 r1 r2 r3 r4 r5 r6 o : ℕ}
+    → a ≡ x6 + 2 ^ 64 * x1 + 2 ^ 128 * x2 + 2 ^ 192 * x3 + 2 ^ 256 * x4 + 2 ^ 320 * x5
+    → (m : ℕ) × (2 ^ 64 * r1 ≡ x6 * b + m * p)
+    → (m : ℕ) × (2 ^ 64 * r2 ≡ r1 + x1 * b + m * p)
+    → (m : ℕ) × (2 ^ 64 * r3 ≡ r2 + x2 * b + m * p)
+    → (m : ℕ) × (2 ^ 64 * r4 ≡ r3 + x3 * b + m * p)
+    → (m : ℕ) × (2 ^ 64 * r5 ≡ r4 + x4 * b + m * p)
+    → (m : ℕ) × (2 ^ 64 * r6 ≡ r5 + x5 * b + m * p)
+    → o ≡ r6 % p → o ≡ a * b * R_inv % p
+mont-compose {a} {b} {x6} {x1} {x2} {x3} {x4} {x5} {r1} {r2} {r3} {r4} {r5} {r6} {o} ha s1 s2 s3 s4 s5 s6 ho =
+    let ab : a * b ≡ x6 * b + 2 ^ 64 * (x1 * b) + 2 ^ 128 * (x2 * b) + 2 ^ 192 * (x3 * b) + 2 ^ 256 * (x4 * b) + 2 ^ 320 * (x5 * b) =
+        rw ha omega in
+    let total : 2 ^ 384 * r6 ≡ a * b + (s1.0 + 2 ^ 64 * s2.0 + 2 ^ 128 * s3.0 + 2 ^ 192 * s4.0 + 2 ^ 256 * s5.0 + 2 ^ 320 * s6.0) * p =
+        omega only (ab, s1.1, s2.1, s3.1, s4.1, s5.1, s6.1) in
+    let red : r6 % p ≡ a * b * R_inv % p = reduce-R (a * b) _ r6 total in
+    ho ∙ red
+  where
+    reduce-R : (X M r : ℕ) → 2 ^ 384 * r ≡ X + M * p → r % p ≡ X * R_inv % p
+    reduce-R X M r h = omega only (h)

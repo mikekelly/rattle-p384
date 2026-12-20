@@ -1,0 +1,113 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Fiat ⦃this_target : ThisTarget⦄ where
+
+-- The rounds of fiat_p384_mul: each adds a row and a multiple of p, and divides by 2^64.
+
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from native.Bits use bit_laws
+from native.List use elements
+from Rattle.p384.crate.needs use fiat-sub-returns-goal, fiat-mul-returns-goal, fiat-sub-returns-goal, fiat-mul_round0-returns-goal, fiat-mul_round-returns-goal, fiat-mul_round-returns-clause-bound-goal
+from Rattle.p384.crate.proofs.Arith use feval-mul, feval-sub, mont-compose
+from Rattle.p384.crate.proofs.Mont use add7, eval-of, eval7-of, low-zero, row
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Nat use mul-le-mul
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.p384.specs.Field use R_inv, eval, eval7
+from Rattle.p384spec.specs.P384 use p
+
+pub fiat-mul_round0-returns {𝓁} : fiat-mul_round0-returns-goal {𝓁}
+fiat-mul_round0-returns known =
+    let B = eval-of known.args.arg2.now known.element-arg2-6.is known.element-arg2-5.is known.element-arg2-4.is
+      known.element-arg2-3.is known.element-arg2-2.is known.element-arg2.is in
+    let R = row known.mulx_u64-x17.ensures.product known.mulx_u64-x15.ensures.product known.mulx_u64-x13.ensures.product
+      known.mulx_u64-x11.ensures.product known.mulx_u64-x9.ensures.product known.mulx_u64-x7.ensures.product
+      known.addcarryx_u64-x19.ensures.sum known.addcarryx_u64-x21.ensures.sum known.addcarryx_u64-x23.ensures.sum
+      known.addcarryx_u64-x25.ensures.sum known.addcarryx_u64-x27.ensures.sum known.x29.is
+      ∙ ap (λ s. known.args.x6 * s) (sym B) in
+    let M = row known.mulx_u64-x42.ensures.product known.mulx_u64-x40.ensures.product known.mulx_u64-x38.ensures.product
+      known.mulx_u64-x36.ensures.product known.mulx_u64-x34.ensures.product known.mulx_u64-x32.ensures.product
+      known.addcarryx_u64-x44.ensures.sum known.addcarryx_u64-x46.ensures.sum known.addcarryx_u64-x48.ensures.sum
+      known.addcarryx_u64-x50.ensures.sum known.addcarryx_u64-x52.ensures.sum known.x54.is in
+    let S = add7 known.addcarryx_u64-x55.ensures.sum known.addcarryx_u64-x57.ensures.sum known.addcarryx_u64-x59.ensures.sum
+      known.addcarryx_u64-x61.ensures.sum known.addcarryx_u64-x63.ensures.sum known.addcarryx_u64-x65.ensures.sum
+      known.addcarryx_u64-x67.ensures.sum in
+    let Z = low-zero known.mulx_u64-x30.ensures.product known.mulx_u64-x42.ensures.product
+      known.addcarryx_u64-x55.ensures.sum known.addcarryx_u64-x55.range-field-0 in
+    (known.mulx_u64-x30.result.0, omega only (R, M, S, Z))
+
+-- The round's equation, from its facts: 2^64 times the result is acc + x2 · arg2 + m · p.
+pub fiat-mul_round-returns {𝓁} : fiat-mul_round-returns-goal {𝓁}
+fiat-mul_round-returns known =
+    let B = eval-of known.args.arg2.now known.element-arg2-6.is known.element-arg2-5.is known.element-arg2-4.is
+      known.element-arg2-3.is known.element-arg2-2.is known.element-arg2.is in
+    let A = eval7-of known.args.acc.now known.element-acc.is known.element-acc-2.is known.element-acc-3.is
+      known.element-acc-4.is known.element-acc-5.is known.element-acc-6.is known.element-acc-7.is in
+    let R = row known.mulx_u64-x156.ensures.product known.mulx_u64-x154.ensures.product known.mulx_u64-x152.ensures.product
+      known.mulx_u64-x150.ensures.product known.mulx_u64-x148.ensures.product known.mulx_u64-x146.ensures.product
+      known.addcarryx_u64-x158.ensures.sum known.addcarryx_u64-x160.ensures.sum known.addcarryx_u64-x162.ensures.sum
+      known.addcarryx_u64-x164.ensures.sum known.addcarryx_u64-x166.ensures.sum known.x168.is
+      ∙ ap (λ s. known.args.x2 * s) (sym B) in
+    let S1 = add7 known.addcarryx_u64-x169.ensures.sum known.addcarryx_u64-x171.ensures.sum known.addcarryx_u64-x173.ensures.sum
+      known.addcarryx_u64-x175.ensures.sum known.addcarryx_u64-x177.ensures.sum known.addcarryx_u64-x179.ensures.sum
+      known.addcarryx_u64-x181.ensures.sum in
+    let M = row known.mulx_u64-x195.ensures.product known.mulx_u64-x193.ensures.product known.mulx_u64-x191.ensures.product
+      known.mulx_u64-x189.ensures.product known.mulx_u64-x187.ensures.product known.mulx_u64-x185.ensures.product
+      known.addcarryx_u64-x197.ensures.sum known.addcarryx_u64-x199.ensures.sum known.addcarryx_u64-x201.ensures.sum
+      known.addcarryx_u64-x203.ensures.sum known.addcarryx_u64-x205.ensures.sum known.x207.is in
+    let S2 = add7 known.addcarryx_u64-x208.ensures.sum known.addcarryx_u64-x210.ensures.sum known.addcarryx_u64-x212.ensures.sum
+      known.addcarryx_u64-x214.ensures.sum known.addcarryx_u64-x216.ensures.sum known.addcarryx_u64-x218.ensures.sum
+      known.addcarryx_u64-x220.ensures.sum in
+    let Z = low-zero known.mulx_u64-x183.ensures.product known.mulx_u64-x195.ensures.product
+      known.addcarryx_u64-x208.ensures.sum known.addcarryx_u64-x208.range-field-0 in
+    (known.mulx_u64-x183.result.0, omega only (A, R, S1, M, S2, Z, known.x222.is))
+
+-- The bound: (2p − 1) + (2^64 − 1)(p − 1) + (2^64 − 1) p is below 2^64 · 2p.
+pub fiat-mul_round-returns-clause-bound {𝓁} : fiat-mul_round-returns-clause-bound-goal {𝓁}
+fiat-mul_round-returns-clause-bound known =
+    let B = eval-of known.args.arg2.now known.element-arg2-6.is known.element-arg2-5.is known.element-arg2-4.is
+      known.element-arg2-3.is known.element-arg2-2.is known.element-arg2.is in
+    let A = eval7-of known.args.acc.now known.element-acc.is known.element-acc-2.is known.element-acc-3.is
+      known.element-acc-4.is known.element-acc-5.is known.element-acc-6.is known.element-acc-7.is in
+    let R = row known.mulx_u64-x156.ensures.product known.mulx_u64-x154.ensures.product known.mulx_u64-x152.ensures.product
+      known.mulx_u64-x150.ensures.product known.mulx_u64-x148.ensures.product known.mulx_u64-x146.ensures.product
+      known.addcarryx_u64-x158.ensures.sum known.addcarryx_u64-x160.ensures.sum known.addcarryx_u64-x162.ensures.sum
+      known.addcarryx_u64-x164.ensures.sum known.addcarryx_u64-x166.ensures.sum known.x168.is
+      ∙ ap (λ s. known.args.x2 * s) (sym B) in
+    let S1 = add7 known.addcarryx_u64-x169.ensures.sum known.addcarryx_u64-x171.ensures.sum known.addcarryx_u64-x173.ensures.sum
+      known.addcarryx_u64-x175.ensures.sum known.addcarryx_u64-x177.ensures.sum known.addcarryx_u64-x179.ensures.sum
+      known.addcarryx_u64-x181.ensures.sum in
+    let M = row known.mulx_u64-x195.ensures.product known.mulx_u64-x193.ensures.product known.mulx_u64-x191.ensures.product
+      known.mulx_u64-x189.ensures.product known.mulx_u64-x187.ensures.product known.mulx_u64-x185.ensures.product
+      known.addcarryx_u64-x197.ensures.sum known.addcarryx_u64-x199.ensures.sum known.addcarryx_u64-x201.ensures.sum
+      known.addcarryx_u64-x203.ensures.sum known.addcarryx_u64-x205.ensures.sum known.x207.is in
+    let S2 = add7 known.addcarryx_u64-x208.ensures.sum known.addcarryx_u64-x210.ensures.sum known.addcarryx_u64-x212.ensures.sum
+      known.addcarryx_u64-x214.ensures.sum known.addcarryx_u64-x216.ensures.sum known.addcarryx_u64-x218.ensures.sum
+      known.addcarryx_u64-x220.ensures.sum in
+    let Z = low-zero known.mulx_u64-x183.ensures.product known.mulx_u64-x195.ensures.product
+      known.addcarryx_u64-x208.ensures.sum known.addcarryx_u64-x208.range-field-0 in
+    let x2 = known.args.x2 in
+    let m = known.mulx_u64-x183.result.0 in
+    let hx : x2 ≤ 2 ^ 64 - 1 = omega only (known.ranges.x2) in
+    let hb : eval known.args.arg2.now ≤ p - 1 = omega only (known.requires.arg2_range) in
+    let prod : x2 * eval known.args.arg2.now ≤ (2 ^ 64 - 1) * (p - 1) = mul-le-mul hx hb in
+    let hm : m < 2 ^ 64 = known.mulx_u64-x183.range-field-0 in
+    omega only (A, R, S1, M, S2, Z, known.x222.is, prod, hm, known.requires.acc_bound)
+
+-- The element that the product stands for: the Montgomery equation, then feval-mul.
+
+-- The element that the product stands for: the rounds compose to a · b · R⁻¹, then feval-mul.
+pub fiat-mul-returns {𝓁} : fiat-mul-returns-goal {𝓁}
+fiat-mul-returns known =
+    let A = eval-of known.args.arg1.now known.element-arg1-6.is known.element-arg1.is known.element-arg1-2.is
+      known.element-arg1-3.is known.element-arg1-4.is known.element-arg1-5.is in
+    let mont : eval known.args.out1.new ≡ eval known.args.arg1.now * eval known.args.arg2.now * R_inv % p =
+        mont-compose A known.mul_round0-r1.ensures.value known.mul_round-r2.ensures.value known.mul_round-r3.ensures.value
+          known.mul_round-r4.ensures.value known.mul_round-r5.ensures.value known.mul_round-r6.ensures.value
+          (ap eval known.end-out1 ∙ known.reduce-out1.ensures.value) in
+    feval-mul _ _ _ mont
+
+pub fiat-sub-returns {𝓁} : fiat-sub-returns-goal {𝓁}
+fiat-sub-returns known =
+    let diff : eval known.args.out1.new ≡ (eval known.args.arg1.now + p - eval known.args.arg2.now) % p =
+        grind (with_elements, bit_laws, elements) in
+    feval-sub _ _ _ known.requires.arg2_range diff

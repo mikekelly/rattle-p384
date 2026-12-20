@@ -1,0 +1,299 @@
+// Ported from fiat-crypto, fiat-rust/src/p384_64.rs (fiat-crypto 88d4884b1206): Rust that
+// fiat-crypto generated from its Coq-verified word-by-word Montgomery template, for
+// p = 2^384 - 2^128 - 2^96 + 2^32 - 1 and 64-bit words. Copyright the fiat-crypto authors,
+// MIT License (third_party/fiat-crypto/LICENSE-MIT). Modified for Rattle, 2026-12-20: see
+// docs/PORTING.md.
+
+//! The field GF(p) of P-384 in the Montgomery domain, with R = 2^384: an element x is held
+//! as six little-endian 64-bit words whose value, `specs.eval`, is x · R mod p, below p
+//! (fiat's `montgomery_domain_field_element`). `specs.feval` is the element that such words
+//! stand for. Each function's contract says both: the words' value with the Montgomery factor
+//! R⁻¹ written out, and the element, by the twin's operation on elements.
+
+ghost { use Rattle.p384spec.specs.P384 as twin };
+ghost { from native.Bool use eqb };
+
+/// Six words, the lowest first: fiat's `fiat_p384_montgomery_domain_field_element`, and its
+/// `[u64; 6]` of numbers outside the domain.
+pub type fe = [u64; 6];
+
+/// fiat_p384_addcarryx_u64: the sum of a carry and two words, as a word and a carry.
+#[inline]
+fn addcarryx_u64(arg1: u8, arg2: u64, arg3: u64) -> (u64, u8)
+    requires { arg1 ≤ 1 }
+    ensures sum { result.0 + 2 ^ 64 * result.1 ≡ arg1 + arg2 + arg3 }
+    ensures carry { result.1 ≤ 1 }
+{
+    let x1: u128 = ((arg1 as u128) + (arg2 as u128)) + (arg3 as u128);
+    let x2: u64 = (x1 & 0xffffffffffffffffu128) as u64;
+    let x3: u8 = (x1 >> 64) as u8;
+    (x2, x3)
+}
+
+/// fiat_p384_subborrowx_u64: arg2 minus a borrow and arg3, as a word and a borrow. fiat
+/// computes in i128; here the same bits come from u128 arithmetic that wraps.
+#[inline]
+fn subborrowx_u64(arg1: u8, arg2: u64, arg3: u64) -> (u64, u8)
+    requires { arg1 ≤ 1 }
+    ensures difference { result.0 + arg1 + arg3 ≡ arg2 + 2 ^ 64 * result.1 }
+    ensures borrow { result.1 ≤ 1 }
+{
+    let x1: u128 = (arg2 as u128).wrapping_sub(arg1 as u128).wrapping_sub(arg3 as u128);
+    let x2: u8 = ((x1 >> 64) & 1u128) as u8;
+    let x3: u64 = (x1 & 0xffffffffffffffffu128) as u64;
+    (x3, x2)
+}
+
+/// fiat_p384_mulx_u64: the product of two words, as its low and high words.
+#[inline]
+fn mulx_u64(arg1: u64, arg2: u64) -> (u64, u64)
+    ensures product { result.0 + 2 ^ 64 * result.1 ≡ arg1 * arg2 }
+    ensures high { result.1 < 2 ^ 64 - 1 }
+{
+    let x1: u128 = (arg1 as u128) * (arg2 as u128);
+    let x2: u64 = (x1 & 0xffffffffffffffffu128) as u64;
+    let x3: u64 = (x1 >> 64) as u64;
+    (x2, x3)
+}
+
+/// fiat_p384_cmovznz_u64: arg2 if arg1 is 0, and arg3 if it is 1, by a mask. fiat builds the
+/// mask through i8 and i128; here it is 0 - arg1 in u64, which wraps to the same bits.
+#[inline]
+fn cmovznz_u64(arg1: u8, arg2: u64, arg3: u64) -> u64
+    requires { arg1 ≤ 1 }
+    ensures { result ≡ cond (eqb arg1 0) arg2 arg3 }
+{
+    let x1: u8 = !(!arg1);
+    let x2: u64 = 0u64.wrapping_sub(x1 as u64);
+    let x3: u64 = (x2 & arg3) | ((!x2) & arg2);
+    x3
+}
+
+/// The first round of fiat_p384_mul, its statements x7 to x68: x6 · arg2, then one step of
+/// Montgomery reduction, which adds m · p for the m that makes the low word 0 and drops that
+/// word. Returns the seven words x57, x59, x61, x63, x65, x67 and x68.
+#[inline]
+fn mul_round0(x6: u64, arg2: &fe) -> [u64; 7]
+    requires { specs.eval arg2.now < twin.p }
+    ensures bound { specs.eval7 result < 2 * twin.p }
+    ensures value { (m : ℕ) × (2 ^ 64 * specs.eval7 result ≡ x6 * specs.eval arg2.now + m * twin.p) }
+{
+    let (x7, x8): (u64, u64) = mulx_u64(x6, arg2[5]);
+    let (x9, x10): (u64, u64) = mulx_u64(x6, arg2[4]);
+    let (x11, x12): (u64, u64) = mulx_u64(x6, arg2[3]);
+    let (x13, x14): (u64, u64) = mulx_u64(x6, arg2[2]);
+    let (x15, x16): (u64, u64) = mulx_u64(x6, arg2[1]);
+    let (x17, x18): (u64, u64) = mulx_u64(x6, arg2[0]);
+    let (x19, x20): (u64, u8) = addcarryx_u64(0x0, x18, x15);
+    let (x21, x22): (u64, u8) = addcarryx_u64(x20, x16, x13);
+    let (x23, x24): (u64, u8) = addcarryx_u64(x22, x14, x11);
+    let (x25, x26): (u64, u8) = addcarryx_u64(x24, x12, x9);
+    let (x27, x28): (u64, u8) = addcarryx_u64(x26, x10, x7);
+    let x29: u64 = ((x28 as u64) + x8);
+    let (x30, x31): (u64, u64) = mulx_u64(x17, 0x100000001);
+    let (x32, x33): (u64, u64) = mulx_u64(x30, 0xffffffffffffffff);
+    let (x34, x35): (u64, u64) = mulx_u64(x30, 0xffffffffffffffff);
+    let (x36, x37): (u64, u64) = mulx_u64(x30, 0xffffffffffffffff);
+    let (x38, x39): (u64, u64) = mulx_u64(x30, 0xfffffffffffffffe);
+    let (x40, x41): (u64, u64) = mulx_u64(x30, 0xffffffff00000000);
+    let (x42, x43): (u64, u64) = mulx_u64(x30, 0xffffffff);
+    let (x44, x45): (u64, u8) = addcarryx_u64(0x0, x43, x40);
+    let (x46, x47): (u64, u8) = addcarryx_u64(x45, x41, x38);
+    let (x48, x49): (u64, u8) = addcarryx_u64(x47, x39, x36);
+    let (x50, x51): (u64, u8) = addcarryx_u64(x49, x37, x34);
+    let (x52, x53): (u64, u8) = addcarryx_u64(x51, x35, x32);
+    let x54: u64 = ((x53 as u64) + x33);
+    let (x55, x56): (u64, u8) = addcarryx_u64(0x0, x17, x42);
+    let (x57, x58): (u64, u8) = addcarryx_u64(x56, x19, x44);
+    let (x59, x60): (u64, u8) = addcarryx_u64(x58, x21, x46);
+    let (x61, x62): (u64, u8) = addcarryx_u64(x60, x23, x48);
+    let (x63, x64): (u64, u8) = addcarryx_u64(x62, x25, x50);
+    let (x65, x66): (u64, u8) = addcarryx_u64(x64, x27, x52);
+    let (x67, x68): (u64, u8) = addcarryx_u64(x66, x29, x54);
+    [x57, x59, x61, x63, x65, x67, (x68 as u64)]
+}
+
+/// A later round of fiat_p384_mul. Its statements are those of the third round, x146 to x222,
+/// with their names; the second, fourth, fifth and sixth rounds are the same statements with
+/// other names (docs/PORTING.md). The accumulator from the round before is x133, x135, x137,
+/// x139, x141, x143 and x145, and x2 · arg2 is added to it before the reduction step. Returns
+/// x210, x212, x214, x216, x218, x220 and x222.
+#[inline]
+fn mul_round(x2: u64, arg2: &fe, acc: &[u64; 7]) -> [u64; 7]
+    requires arg2_range { specs.eval arg2.now < twin.p }
+    requires acc_bound { specs.eval7 acc.now < 2 * twin.p }
+    ensures bound { specs.eval7 result < 2 * twin.p }
+    ensures value {
+        (m : ℕ) × (2 ^ 64 * specs.eval7 result ≡ specs.eval7 acc.now + x2 * specs.eval arg2.now + m * twin.p)
+    }
+{
+    let x133: u64 = acc[0];
+    let x135: u64 = acc[1];
+    let x137: u64 = acc[2];
+    let x139: u64 = acc[3];
+    let x141: u64 = acc[4];
+    let x143: u64 = acc[5];
+    let x145: u64 = acc[6];
+    let (x146, x147): (u64, u64) = mulx_u64(x2, arg2[5]);
+    let (x148, x149): (u64, u64) = mulx_u64(x2, arg2[4]);
+    let (x150, x151): (u64, u64) = mulx_u64(x2, arg2[3]);
+    let (x152, x153): (u64, u64) = mulx_u64(x2, arg2[2]);
+    let (x154, x155): (u64, u64) = mulx_u64(x2, arg2[1]);
+    let (x156, x157): (u64, u64) = mulx_u64(x2, arg2[0]);
+    let (x158, x159): (u64, u8) = addcarryx_u64(0x0, x157, x154);
+    let (x160, x161): (u64, u8) = addcarryx_u64(x159, x155, x152);
+    let (x162, x163): (u64, u8) = addcarryx_u64(x161, x153, x150);
+    let (x164, x165): (u64, u8) = addcarryx_u64(x163, x151, x148);
+    let (x166, x167): (u64, u8) = addcarryx_u64(x165, x149, x146);
+    let x168: u64 = ((x167 as u64) + x147);
+    let (x169, x170): (u64, u8) = addcarryx_u64(0x0, x133, x156);
+    let (x171, x172): (u64, u8) = addcarryx_u64(x170, x135, x158);
+    let (x173, x174): (u64, u8) = addcarryx_u64(x172, x137, x160);
+    let (x175, x176): (u64, u8) = addcarryx_u64(x174, x139, x162);
+    let (x177, x178): (u64, u8) = addcarryx_u64(x176, x141, x164);
+    let (x179, x180): (u64, u8) = addcarryx_u64(x178, x143, x166);
+    let (x181, x182): (u64, u8) = addcarryx_u64(x180, x145, x168);
+    let (x183, x184): (u64, u64) = mulx_u64(x169, 0x100000001);
+    let (x185, x186): (u64, u64) = mulx_u64(x183, 0xffffffffffffffff);
+    let (x187, x188): (u64, u64) = mulx_u64(x183, 0xffffffffffffffff);
+    let (x189, x190): (u64, u64) = mulx_u64(x183, 0xffffffffffffffff);
+    let (x191, x192): (u64, u64) = mulx_u64(x183, 0xfffffffffffffffe);
+    let (x193, x194): (u64, u64) = mulx_u64(x183, 0xffffffff00000000);
+    let (x195, x196): (u64, u64) = mulx_u64(x183, 0xffffffff);
+    let (x197, x198): (u64, u8) = addcarryx_u64(0x0, x196, x193);
+    let (x199, x200): (u64, u8) = addcarryx_u64(x198, x194, x191);
+    let (x201, x202): (u64, u8) = addcarryx_u64(x200, x192, x189);
+    let (x203, x204): (u64, u8) = addcarryx_u64(x202, x190, x187);
+    let (x205, x206): (u64, u8) = addcarryx_u64(x204, x188, x185);
+    let x207: u64 = ((x206 as u64) + x186);
+    let (x208, x209): (u64, u8) = addcarryx_u64(0x0, x169, x195);
+    let (x210, x211): (u64, u8) = addcarryx_u64(x209, x171, x197);
+    let (x212, x213): (u64, u8) = addcarryx_u64(x211, x173, x199);
+    let (x214, x215): (u64, u8) = addcarryx_u64(x213, x175, x201);
+    let (x216, x217): (u64, u8) = addcarryx_u64(x215, x177, x203);
+    let (x218, x219): (u64, u8) = addcarryx_u64(x217, x179, x205);
+    let (x220, x221): (u64, u8) = addcarryx_u64(x219, x181, x207);
+    let x222: u64 = ((x221 as u64) + (x182 as u64));
+    [x210, x212, x214, x216, x218, x220, x222]
+}
+
+/// The last statements of fiat_p384_mul, x454 to x473: subtract p from the accumulator x441,
+/// x443, x445, x447, x449, x451, x453 if that leaves no borrow, by a mask. fiat_p384_add ends
+/// with the same statements.
+#[inline]
+fn reduce(acc: &[u64; 7]) -> fe
+    requires { specs.eval7 acc.now < 2 * twin.p }
+    ensures range { specs.eval result < twin.p }
+    ensures value { specs.eval result ≡ specs.eval7 acc.now % twin.p }
+{
+    let x441: u64 = acc[0];
+    let x443: u64 = acc[1];
+    let x445: u64 = acc[2];
+    let x447: u64 = acc[3];
+    let x449: u64 = acc[4];
+    let x451: u64 = acc[5];
+    let x453: u64 = acc[6];
+    let (x454, x455): (u64, u8) = subborrowx_u64(0x0, x441, 0xffffffff);
+    let (x456, x457): (u64, u8) = subborrowx_u64(x455, x443, 0xffffffff00000000);
+    let (x458, x459): (u64, u8) = subborrowx_u64(x457, x445, 0xfffffffffffffffe);
+    let (x460, x461): (u64, u8) = subborrowx_u64(x459, x447, 0xffffffffffffffff);
+    let (x462, x463): (u64, u8) = subborrowx_u64(x461, x449, 0xffffffffffffffff);
+    let (x464, x465): (u64, u8) = subborrowx_u64(x463, x451, 0xffffffffffffffff);
+    let (x466, x467): (u64, u8) = subborrowx_u64(x465, x453, (0x0 as u64));
+    let x468: u64 = cmovznz_u64(x467, x454, x441);
+    let x469: u64 = cmovznz_u64(x467, x456, x443);
+    let x470: u64 = cmovznz_u64(x467, x458, x445);
+    let x471: u64 = cmovznz_u64(x467, x460, x447);
+    let x472: u64 = cmovznz_u64(x467, x462, x449);
+    let x473: u64 = cmovznz_u64(x467, x464, x451);
+    [x468, x469, x470, x471, x472, x473]
+}
+
+/// fiat_p384_mul: the Montgomery product arg1 · arg2 · R⁻¹ mod p, which is the product of the
+/// elements that arg1 and arg2 stand for.
+#[inline]
+pub fn mul(out1: &mut fe, arg1: &fe, arg2: &fe)
+    requires arg1_range { specs.eval arg1.now < twin.p }
+    requires arg2_range { specs.eval arg2.now < twin.p }
+    ensures range { specs.eval out1.new < twin.p }
+    ensures montgomery { specs.eval out1.new ≡ specs.eval arg1.now * specs.eval arg2.now * specs.R_inv % twin.p }
+    ensures value { specs.feval out1.new ≡ twin.fmul (specs.feval arg1.now) (specs.feval arg2.now) }
+{
+    let x1: u64 = arg1[1];
+    let x2: u64 = arg1[2];
+    let x3: u64 = arg1[3];
+    let x4: u64 = arg1[4];
+    let x5: u64 = arg1[5];
+    let x6: u64 = arg1[0];
+    let r1: [u64; 7] = mul_round0(x6, arg2);
+    let r2: [u64; 7] = mul_round(x1, arg2, &r1);
+    let r3: [u64; 7] = mul_round(x2, arg2, &r2);
+    let r4: [u64; 7] = mul_round(x3, arg2, &r3);
+    let r5: [u64; 7] = mul_round(x4, arg2, &r4);
+    let r6: [u64; 7] = mul_round(x5, arg2, &r5);
+    *out1 = reduce(&r6)
+}
+
+/// fiat_p384_square, whose statements are fiat_p384_mul's with arg1 for arg2.
+#[inline]
+pub fn square(out1: &mut fe, arg1: &fe)
+    requires arg1_range { specs.eval arg1.now < twin.p }
+    ensures range { specs.eval out1.new < twin.p }
+    ensures montgomery { specs.eval out1.new ≡ specs.eval arg1.now * specs.eval arg1.now * specs.R_inv % twin.p }
+    ensures value { specs.feval out1.new ≡ twin.fmul (specs.feval arg1.now) (specs.feval arg1.now) }
+{
+    mul(out1, arg1, arg1)
+}
+
+/// fiat_p384_add: (arg1 + arg2) mod p. In the Montgomery domain, as outside it, this is the
+/// sum of the elements.
+#[inline]
+pub fn add(out1: &mut fe, arg1: &fe, arg2: &fe)
+    requires arg1_range { specs.eval arg1.now < twin.p }
+    requires arg2_range { specs.eval arg2.now < twin.p }
+    ensures range { specs.eval out1.new < twin.p }
+    ensures sum { specs.eval out1.new ≡ (specs.eval arg1.now + specs.eval arg2.now) % twin.p }
+    ensures value { specs.feval out1.new ≡ twin.fadd (specs.feval arg1.now) (specs.feval arg2.now) }
+{
+    let (x1, x2): (u64, u8) = addcarryx_u64(0x0, arg1[0], arg2[0]);
+    let (x3, x4): (u64, u8) = addcarryx_u64(x2, arg1[1], arg2[1]);
+    let (x5, x6): (u64, u8) = addcarryx_u64(x4, arg1[2], arg2[2]);
+    let (x7, x8): (u64, u8) = addcarryx_u64(x6, arg1[3], arg2[3]);
+    let (x9, x10): (u64, u8) = addcarryx_u64(x8, arg1[4], arg2[4]);
+    let (x11, x12): (u64, u8) = addcarryx_u64(x10, arg1[5], arg2[5]);
+    *out1 = reduce(&[x1, x3, x5, x7, x9, x11, (x12 as u64)])
+}
+
+/// fiat_p384_sub: (arg1 - arg2) mod p: if the subtraction borrows, add p back, by a mask.
+#[inline]
+pub fn sub(out1: &mut fe, arg1: &fe, arg2: &fe)
+    requires arg1_range { specs.eval arg1.now < twin.p }
+    requires arg2_range { specs.eval arg2.now < twin.p }
+    ensures range { specs.eval out1.new < twin.p }
+    ensures difference { specs.eval out1.new ≡ (specs.eval arg1.now + twin.p - specs.eval arg2.now) % twin.p }
+    ensures value { specs.feval out1.new ≡ twin.fsub (specs.feval arg1.now) (specs.feval arg2.now) }
+{
+    let (x1, x2): (u64, u8) = subborrowx_u64(0x0, arg1[0], arg2[0]);
+    let (x3, x4): (u64, u8) = subborrowx_u64(x2, arg1[1], arg2[1]);
+    let (x5, x6): (u64, u8) = subborrowx_u64(x4, arg1[2], arg2[2]);
+    let (x7, x8): (u64, u8) = subborrowx_u64(x6, arg1[3], arg2[3]);
+    let (x9, x10): (u64, u8) = subborrowx_u64(x8, arg1[4], arg2[4]);
+    let (x11, x12): (u64, u8) = subborrowx_u64(x10, arg1[5], arg2[5]);
+    let x13: u64 = cmovznz_u64(x12, (0x0 as u64), 0xffffffffffffffff);
+    let (x14, x15): (u64, u8) = addcarryx_u64(0x0, x1, (x13 & 0xffffffff));
+    let (x16, x17): (u64, u8) = addcarryx_u64(x15, x3, (x13 & 0xffffffff00000000));
+    let (x18, x19): (u64, u8) = addcarryx_u64(x17, x5, (x13 & 0xfffffffffffffffe));
+    let (x20, x21): (u64, u8) = addcarryx_u64(x19, x7, x13);
+    let (x22, x23): (u64, u8) = addcarryx_u64(x21, x9, x13);
+    let (x24, x25): (u64, u8) = addcarryx_u64(x23, x11, x13);
+    *out1 = [x14, x16, x18, x20, x22, x24]
+}
+
+/// fiat_p384_nonzero: 0 exactly when every word is 0.
+#[inline]
+pub fn nonzero(arg1: &fe) -> u64
+    ensures { (result ≡ 0) ↔ (specs.eval arg1.now ≡ 0) }
+{
+    let x1: u64 = arg1[0] | (arg1[1] | (arg1[2] | (arg1[3] | (arg1[4] | arg1[5]))));
+    x1
+}
