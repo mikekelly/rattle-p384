@@ -17,16 +17,18 @@ compute the specified projective formulas, validation checks, hashes, RFC 6979 n
 modulo n and encodings (`p384/specs/`), for every input: that is unconditional. Its
 equivalence to the affine P-384 specification (the twin, `p384spec/specs/P384.antt` and
 `Ecdsa.antt`) is proved assuming `RcbLaws`: that the RCB formulas, on coordinates below p,
-compute the affine group law. The twin computes dQ by a 4-bit window, and that window's equivalence to scalar
-multiplication as SEC 1 defines it, Q added to itself d times, is proved assuming `GroupLaws`:
+compute the affine group law. The twin computes its scalar multiples (ECDH's dQ, ECDSA's kG,
+u1 G and u2 Q) by a 4-bit window, and that window's equivalence to scalar multiplication as
+SEC 1 defines it, Q added to itself d times, is proved assuming `GroupLaws`:
 closure and associativity of the affine addition. Neither hypothesis is proved in this
 repository. An independent review found both true by symbolic and numerical checks outside
 AnTT ([docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md#evidence-beyond-the-reading)); that is evidence,
 not proof. Reading the twin as the standards also takes p and n to be prime: the twin
 divides modulo p, and inverts modulo n, by Fermat's little theorem (x^(p − 2), k^(n − 2)), as
 the reviews of the twin say. Constant-time execution is not proved, and neither is the
-destruction of intermediate values that SP 800-56A asks for: the code leaves them on the
-stack. Everything else, the tests included, is evidence, not proof.
+destruction of intermediate values that SP 800-56A and FIPS 186-5 ask for: the code leaves
+them on the stack. What only the tests check (the driver's parsing and printing, and
+agreement with OpenSSL, ACVP and Wycheproof) is evidence, not proof.
 
 ```rust
 pub fn public_key(secret: &[u8; 48], public: &mut [u8; 97]) -> bool
@@ -71,8 +73,11 @@ RFC 6979's (§3.2, HMAC-SHA-384): deterministic, so the same d and M always give
 signature and no random number generator is needed. RFC 10073 does not fix how ECDSA's k is
 made; this choice gives exact known answers. RFC 6979 tries candidates for k until one is
 suitable; `sign`, and its twin, try at most four, and then return false with 96 zeros. A
-candidate fails when k = 0 or k ≥ n, r = 0 or s = 0, with probability below 2^−194 (2^384 − n
-is about 2^189.8), so four fail with probability below 2^−776. It also returns false if d is 0
+candidate fails when k = 0 or k ≥ n, r = 0 or s = 0, which, modelling HMAC's output as
+uniform, has probability below 2^−194 (2^384 − n is about 2^189.8), so four fail with
+probability below 2^−776. On r = 0 or s = 0 it takes the next candidate, as RFC 6979 does for
+r = 0, where FIPS 186-5 §6.4.1 step 11 would output an error; this, the bound and the other
+departures are in [docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md). It also returns false if d is 0
 or not below n. `signature_to_der` writes the DER `Ecdsa-Sig-Value` (RFC 3279 §2.2.3) of r ‖ s,
 at most 104 octets, and returns its length: the form that RFC 10073 asks of the ECDSA
 component. A signing key's public key is `public_key`'s, above.
