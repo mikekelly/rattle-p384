@@ -6,7 +6,10 @@ The library `p384` has three origins:
   `fiat-rust/src/p384_64.rs` at commit `88d4884b1206`
   ([third_party/fiat-crypto/p384_64.rs](../third_party/fiat-crypto/p384_64.rs)): Rust that
   fiat-crypto generated from its Coq-verified word-by-word Montgomery template, for
-  p = 2^384 − 2^128 − 2^96 + 2^32 − 1, 64-bit words and R = 2^384.
+  p = 2^384 − 2^128 − 2^96 + 2^32 − 1, 64-bit words and R = 2^384. **Arithmetic modulo n**,
+  the order of G (`p384/src/fiatn.rt`), is ported from `p384_scalar_64.rs` at the same commit
+  ([third_party/fiat-crypto/p384_scalar_64.rs](../third_party/fiat-crypto/p384_scalar_64.rs)),
+  the same template's output for n.
 - **The group** (`p384/src/curve.rt`, `p384/src/scalar.rt`) is ported from AUCurves'
   `p384-safe-rust` at commit `f1df41d1d9c2`
   ([third_party/aucurves/p384-safe-rust/](../third_party/aucurves/p384-safe-rust/)): the
@@ -16,22 +19,26 @@ The library `p384` has three origins:
   `g1_scalar_mul`, with the helpers that it calls and the Montgomery-domain constants.
 - **Written here**, with no source to port: the inversion by Fermat's little theorem, the
   big-endian conversions of SEC 1, the comparisons that validation needs (`p384/src/field.rt`),
-  and the public interface with its decoding and validation (`p384/src/ecdh.rt`).
+  the inversion and reduction modulo n (`p384/src/fiatn.rt`), and the public interface with its
+  decoding and validation (`p384/src/ecdh.rt`).
 
-The port keeps the sources' names, statements and order wherever it can, so that the two can
-be read side by side. What changed, and why, follows. `python3 -I tools/check_port.py` checks
-some of the claims below mechanically, as a comparison of text; its docstring says exactly what
-it compares and what it leaves out. For fiat, it inlines the port's calls of `mul_round0`,
+The port keeps the sources' names, statements and order wherever it can, so that the two can be
+read side by side. What changed, and why, follows. `python3 -I tools/check_port.py` checks some
+of the claims below mechanically, as a comparison of text; its docstring says exactly what it
+compares and what it leaves out. For fiat, it inlines the port's calls of `mul_round0`,
 `mul_round` and `reduce` (each round's loads of the accumulator replaced by the words that the
 round before returned, in the order returned) and compares each of `mul`, `add`, `sub` and
 `nonzero` so rebuilt with fiat's function, statement by statement, the stores to `out1`
-included, up to a consistent renaming of variables; and fiat's square with its mul. For
-AUCurves, every line of the two extracted point functions and of the port's must be of a known
-form, and it compares their field operations with operands and order (43 and 34), their
-variables, which coordinate each input is read from and each output written from, and the
-`cB` literal with `B_MONT`. It does not compare fiat's helpers (`addcarryx_u64` and the
-others, described in the table below), the constants other than `B_MONT` (whose values are
-proved), or the scalar multiplication; those were compared by reading.
+included, up to a consistent renaming of variables; and fiat's square with its mul. It does the
+same for `fiatn.rt`'s `mul`, `add` and `sub` against `fiat_p384_scalar_mul`, `_add` and `_sub`,
+and checks that the scalar file's helpers and `nonzero` are the p file's, up to their names,
+and that `fiatn.rt`'s constants are fiat's words. For AUCurves, every line of the two extracted
+point functions and of the port's must be of a known form, and it compares their field
+operations with operands and order (43 and 34), their variables, which coordinate each input is
+read from and each output written from, and the `cB` literal with `B_MONT`. It does not compare
+`fiat.rt`'s port of fiat's helpers (`addcarryx_u64` and the others, described in the table
+below), the constants other than `B_MONT` and `fiatn.rt`'s (whose values are proved), or the
+scalar multiplication; those were compared by reading.
 
 ## What the sources claim, and what this port relies on
 
@@ -95,13 +102,46 @@ representation, with coordinates below p (README, "What is proved").
 | `fiat_p384_sub`, `fiat_p384_nonzero` | The same statements | |
 | `fiat_p384_to_montgomery`, `fiat_p384_from_montgomery` | `field::to_montgomery` and `field::from_montgomery` call `mul` with R² mod p and with 1 | fiat's two are the same multiplications with the constant folded in, so they compute the same function (their postconditions say so), by other instructions. Calling `mul` saves proving two more 400-line functions. |
 | `fiat_p384_to_bytes`, `fiat_p384_from_bytes` (little-endian, byte by byte) | `field::to_bytes` and `field::from_bytes`, big-endian, by `u64::to_be_bytes` and `u64::from_be_bytes` on each 8-byte group | SEC 1 §2.3.5 and §2.3.6, and so TLS (RFC 9846 §4.3.8.2), are big-endian. |
-| `fiat_p384_opp`, `selectznz`, `set_one`, `msat`, `divstep`, `divstep_precomp`; all of `p384_scalar_64.rs` (arithmetic modulo n) | Not ported | ECDH needs none of them. The check that d is below n uses `subborrowx_u64` against n's words (`field::lt`). ECDSA will need the scalar field. |
+| `fiat_p384_opp`, `selectznz`, `set_one`, `msat`, `divstep`, `divstep_precomp` | Not ported | ECDH needs none of them. The check that d is below n uses `subborrowx_u64` against n's words (`field::lt`). `p384_scalar_64.rs`, arithmetic modulo n, is ported in `fiatn.rt` (below). |
 | No contracts | `requires` and `ensures` on every function: words below p in and out, and the value both as the Montgomery equation (with R⁻¹ written out) and as the twin's operation on the elements that the words stand for | The proofs need them; the README says what they claim. |
 
 fiat's code has additions that are not modular: the top word of each row of products
 (`x29 = (x28 as u64) + x8` and the like) and the sum of a round's last two carries (`x145`).
 Rattle proves that none overflows; a row's is safe because the high word of a 64 × 64-bit
 product is at most 2^64 − 2, which `mulx_u64` ensures.
+
+## fiat-crypto's arithmetic modulo n (`p384/src/fiatn.rt`)
+
+ECDSA computes modulo n, the order of G (FIPS 186-5 §6.4): s = k⁻¹ (e + r d) to sign, and
+u1 = e s⁻¹ and u2 = r s⁻¹ to verify. `fiatn.rt` ports `p384_scalar_64.rs` as `fiat.rt` ports
+`p384_64.rs`: the table above holds for it with n for p, except as below. Its contracts state
+the words' value with R⁻¹ mod n written out (`specs.Rn_inv`) and, through `specs.neval`, the
+twin's `nadd`, `nsub`, `nmul` and `ninv` (`p384spec/specs/ModN.antt`).
+
+| fiat-crypto | Rattle port | Why |
+|---|---|---|
+| `fiat_p384_scalar_addcarryx_u64`, `subborrowx`, `mulx` and `cmovznz`; `fiat_p384_scalar_montgomery_domain_field_element` | `fiat.rt`'s helpers and `fe`, imported | The scalar file's helpers are the p file's, comments included, character for character once the prefix `fiat_p384_scalar_` is read as `fiat_p384_` (checked). |
+| `fiat_p384_scalar_mul` | `mul_round0`, `mul_round` (rounds 2 to 6) and `reduce`, as in `fiat.rt` | `fiat_p384_mul`'s 251 statements but for constants: each reduction step multiplies the low word by −n⁻¹ mod 2^64 = `0x6ed46089e88fdc45`, where p's multiplies by `0x100000001`, then by n's six words, and the last statements subtract n (checked against fiat's text). The rounds and their proofs (`proofs/FiatN.antt`, `proofs/MontN.antt`) are `fiat.rt`'s, with n for p. |
+| `fiat_p384_scalar_square`, `_add`, `_sub` | `mul(out1, arg1, arg1)`; add's twelve statements, then `reduce`; sub's statements | As for p (checked). |
+| `fiat_p384_scalar_nonzero` | Not ported: `fiat::nonzero` serves | Its statement is `fiat_p384_nonzero`'s (checked): whether six words are zero does not depend on the modulus. |
+| `fiat_p384_scalar_to_montgomery`, `_from_montgomery` | `fiatn::to_montgomery` and `fiatn::from_montgomery` call `mul` with R² mod n (`R2`) and with 1 | As `field.rt` does for p. `R2` is the six words by which fiat's `to_montgomery` multiplies (checked); its value is proved by `to_montgomery`'s contract. |
+| `fiat_p384_scalar_set_one`, `msat` | The constants `ONE_MONT` and `N_MINUS_2` | `set_one`'s words, and `msat`'s n less 2 (checked); the proofs of `invert` and `exponent_bit` prove their values. |
+| `fiat_p384_scalar_opp`, `selectznz`, `to_bytes`, `from_bytes`, `divstep`, `divstep_precomp` | Not ported | `field::to_bytes` and `field::from_bytes` serve for any integer below 2^384, and are big-endian as SEC 1 asks. The inversion is Fermat's (below). |
+
+Written here, in `fiatn.rt`:
+
+- **Inversion modulo n** (`fiatn::invert`): x^(n − 2), the twin's `ninv`, by square-and-multiply
+  over the 384 bits of n − 2 from the top: a loop of 384 turns, each a squaring and, when the
+  bit is 1, a multiplication by x; 384 squarings and 288 multiplications in all. The `if` reads
+  bit 383 − j of the constant n − 2 (`exponent_bit`: word (383 − j) / 64 of `N_MINUS_2`, shifted
+  and masked). One loop invariant proves it: after j turns, the accumulator stands for x to the
+  power of the top j bits of n − 2. A fixed chain like `field::invert`'s would take fewer
+  multiplications (the top 194 bits of n − 2 are ones), with a proof step for each link; the
+  loop was preferred for its single invariant.
+- **Reduction modulo n** (`fiatn::reduce_once`): the integer of any six words modulo n, outside
+  the Montgomery domain, by `reduce`'s statements on the words with a seventh word of 0. An
+  integer below 2^384 is below 2n, so one subtraction of n, selected by fiat's mask, is enough.
+  For integers such as ECDSA's e and r, which are below 2^384 but not always below n.
 
 ## AUCurves' point formulas (`p384/src/curve.rt`)
 
@@ -152,7 +192,10 @@ masks (`cmovznz_u64`, `ct_select_limbs_mask`); the table entry for a digit is ch
 of all 15 entries with `ct_eq_mask`, so the addresses read do not depend on the digit; the
 digit is read from word i / 16 of the scalar, i being a loop counter; the inversion is a fixed
 chain. The source divides only by constants, of loop counters: i / 16 and i % 16 for the digit,
-j / 2 and j % 2 for the table (`scalar.rt`).
+j / 2 and j % 2 for the table (`scalar.rt`), i / 64 and i % 64 for a bit of n − 2
+(`fiatn::exponent_bit`). The inversion modulo n branches on bits of the public constant n − 2,
+chosen by the loop counter, never on x; `fiatn::reduce_once` selects by fiat's mask. The machine
+code of `fiatn.rt`, which nothing calls yet, has not been read.
 
 In the source, two branches depend on secret data: on whether d is in [1, n − 1]
 (`public_key` stops early when it is not, and `ecdh` when d is not valid or the peer's point,
