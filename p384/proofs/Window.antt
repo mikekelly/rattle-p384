@@ -1,0 +1,160 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Window ⦃this_target : ThisTarget⦄ where
+
+-- The loops of scalar_mul (src/scalar.rt): the table, the windows and the scan.
+
+from Rattle.p384.crate.needs use
+    scalar-scalar_mul-loop-j-init-goal, scalar-scalar_mul-loop-j-preserved-goal, scalar-scalar_mul-loop-i-init-goal,
+    scalar-scalar_mul-loop-j-2-preserved-goal, scalar-scalar_mul-add-else-top-requires-clause-arg1_range-goal,
+    scalar-scalar_mul-loop-i-preserved-goal
+from Rattle.p384.crate.contracts use field-ONE_MONT-value
+from Rattle.p384.crate.proofs.Tables use entry-of, replicate-items, scan-step, sel-in-range, sel-value, set-in-range, table-step
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bool use eqb, leb, ltb
+from native.List use get_or, length, length-replicate, replicate, take, take_of_length-le
+from std.Bool use cond, false, true, ◌&&◌
+from std.List use List, map
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.p384.specs.Field use eval, feval
+from Rattle.p384.specs.Rcb use feval3, in_range3, proj_identity, rcb_add, rcb_double, rcb_doubles, rcb_table, rcb_table_upto, rcb_window_mul, rcb_windows
+from Rattle.p384spec.specs.P384 use p
+from Rattle.p384spec.specs.P384 use digit as twin-digit
+
+-- The scan's starting point, (0 : R mod p : 0), is the point at infinity, in range.
+one-range {𝓁} : in_range3 (replicate 6 0, field-ONE_MONT-value {𝓁}, replicate 6 0)
+unfolding replicate
+one-range =
+    let e : eval (field-ONE_MONT-value {𝓁}) ≡ 0xffffffff00000001 + 2 ^ 64 * 0x00000000ffffffff + 2 ^ 128 = refl in
+    (omega, omega e, omega)
+
+one-identity {𝓁} : feval3 (replicate 6 0, field-ONE_MONT-value {𝓁}, replicate 6 0) ≡ proj_identity
+unfolding replicate
+one-identity = refl
+
+pub scalar-scalar_mul-loop-j-init {𝓁} : scalar-scalar_mul-loop-j-init-goal {𝓁}
+unfolding replicate
+scalar-scalar_mul-loop-j-init known =
+    ( omega, omega, length-replicate 15 known.args.p.now
+    , (λ m e h. rw (replicate-items 15 known.args.p.now m e h) known.requires)
+    , refl )
+
+pub scalar-scalar_mul-loop-j-preserved {𝓁} : scalar-scalar_mul-loop-j-preserved-goal {𝓁}
+scalar-scalar_mul-loop-j-preserved known =
+    let I = known.loop-j.invariant in
+    let j = known.loop-j.j in
+    let t = known.loop-j.t in
+    let P = feval3 known.args.p.now in
+    let j0 = j - 2 in
+    let hl : suc j0 < length t = omega (I.0, I.2, known.loop-j-test.is) in
+    let e3 : j - 1 ≡ suc j0 = omega (I.0) in
+    let I4 : map feval3 (take (suc j0) t) ≡ rcb_table_upto P (suc j0) = rw e3 at I.4 in
+    let e2 : known.j.result - 1 ≡ suc (suc j0) = omega (known.j.is, I.0) in
+    let len = known.ranges-if-j-eq0.t-length in
+    elim known.if-j-eq0.branch [
+      inl way ↦
+        let idx : j / 2 - 1 ≡ j0 / 2 = omega (I.0) in
+        let ent : feval3 way.element-t.value ≡ get_or (rcb_table_upto P (suc j0)) (j0 / 2) proj_identity =
+            sym (entry-of feval3 t (suc j0) (j0 / 2) way.element-t.value proj_identity omega (rw idx at way.element-t.is))
+            ∙ ap (λ l. get_or l (j0 / 2) proj_identity) I4 in
+        let parity : eqb (j0 % 2) 0 ≡ true = grind (way.if-j-eq0.is, I.0) in
+        let he : feval3 way.borrow-double.new ≡ cond (eqb (j0 % 2) 0) (rcb_double (get_or (rcb_table_upto P (suc j0)) (j0 / 2) proj_identity))
+              (rcb_add (get_or (rcb_table_upto P (suc j0)) j0 proj_identity) P) =
+            rw parity (way.double.ensures.value ∙ ap rcb_double ent) in
+        let step = table-step P t j0 way.borrow-double.new hl I4 he in
+        ( omega (known.j.is, I.0), omega (known.j.is, known.loop-j-test.is), len
+        , rw way.t-is (set-in-range t (j - 1) way.borrow-double.new I.3 way.double.ensures.range)
+        , rw (e2, way.t-is, e3) step )
+    | inr way ↦
+        let idx : j - 2 ≡ j0 = refl in
+        let ent : feval3 way.element-t.value ≡ get_or (rcb_table_upto P (suc j0)) j0 proj_identity =
+            sym (entry-of feval3 t (suc j0) j0 way.element-t.value proj_identity omega way.element-t.is)
+            ∙ ap (λ l. get_or l j0 proj_identity) I4 in
+        let parity : eqb (j0 % 2) 0 ≡ false = grind (way.if-j-eq0.is, I.0) in
+        let he : feval3 way.borrow-add.new ≡ cond (eqb (j0 % 2) 0) (rcb_double (get_or (rcb_table_upto P (suc j0)) (j0 / 2) proj_identity))
+              (rcb_add (get_or (rcb_table_upto P (suc j0)) j0 proj_identity) P) =
+            rw parity (way.add.ensures.value ∙ ap (λ x. rcb_add x P) ent) in
+        let step = table-step P t j0 way.borrow-add.new hl I4 he in
+        ( omega (known.j.is, I.0), omega (known.j.is, known.loop-j-test.is), len
+        , rw way.t-is (set-in-range t (j - 1) way.borrow-add.new I.3 way.add.ensures.range)
+        , rw (e2, way.t-is, e3) step )
+    ]
+
+-- After the table: all 15 entries are computed.
+pub scalar-scalar_mul-loop-i-init {𝓁} : scalar-scalar_mul-loop-i-init-goal {𝓁}
+scalar-scalar_mul-loop-i-init known =
+    let I = known.loop-j.invariant in
+    let t = known.loop-j.t in
+    let e15 : known.loop-j.j - 1 ≡ 15 = omega (I.1, known.loop-j-test.is) in
+    let whole : take 15 t ≡ t = take_of_length-le t {i = 15} (omega (I.2)) in
+    let tab : map feval3 t ≡ rcb_table_upto (feval3 known.args.p.now) 15 = ap (map feval3) (sym whole) ∙ rw e15 at I.4 in
+    (omega, I.2, I.3, tab, known.identity-acc.ensures.range, λ h. absurd (omega h))
+
+-- One step of the scan.
+pub scalar-scalar_mul-loop-j-2-preserved {𝓁} : scalar-scalar_mul-loop-j-2-preserved-goal {𝓁}
+scalar-scalar_mul-loop-j-2-preserved known =
+    let J = known.loop-j-2.invariant in
+    let step = scan-step known.loop-j.t known.var_digit-digit.result known.loop-j-2.j known.ct_eq_mask-m.result
+      known.loop-j-2.sx known.loop-j-2.sy known.loop-j-2.sz
+      known.ct_select_limbs_mask-sx.result known.ct_select_limbs_mask-sy.result known.ct_select_limbs_mask-sz.result
+      known.element-t.value _ J.0 known.element-t.is known.ct_eq_mask-m.ensures.value
+      known.ct_select_limbs_mask-sx.ensures.value known.ct_select_limbs_mask-sy.ensures.value
+      known.ct_select_limbs_mask-sz.ensures.value J.2 in
+    (omega (known.j.is, J.0), omega (known.j.is, known.loop-j-2-test.is), rw known.j.is step)
+
+-- The chosen entry is in range.
+pub scalar-scalar_mul-add-else-top-requires-clause-arg1_range {𝓁} : scalar-scalar_mul-add-else-top-requires-clause-arg1_range-goal {𝓁}
+scalar-scalar_mul-add-else-top-requires-clause-arg1_range known =
+    let J = known.loop-j-2.invariant in
+    let d = known.var_digit-digit.result in
+    subst in_range3 (sym J.2)
+      (sel-in-range known.loop-j.t (leb 1 d && ltb d known.loop-j-2.j) (d - 1)
+        (replicate 6 0, field-ONE_MONT-value {𝓁}, replicate 6 0) known.loop-i.invariant.2 (one-range {𝓁}))
+
+-- One window: four doublings and the chosen entry, or, at the top window, the entry alone.
+pub scalar-scalar_mul-loop-i-preserved {𝓁} : scalar-scalar_mul-loop-i-preserved-goal {𝓁}
+unfolding rcb_window_mul
+scalar-scalar_mul-loop-i-preserved known =
+    let I = known.loop-i.invariant in
+    let J = known.loop-j-2.invariant in
+    let t = known.loop-j.t in
+    let P = feval3 known.args.p.now in
+    let K = eval known.args.k.now in
+    let i' = known.i.result in
+    let digit = known.var_digit-digit.result in
+    let hd : digit ≡ twin-digit K i' = known.var_digit-digit.ensures.value in
+    let dlt : digit < 16 = omega (hd) in
+    let j16 : known.loop-j-2.j ≡ 16 = omega (J.1, known.loop-j-2-test.is) in
+    let sel-is = rw j16 at J.2 in
+    let sv : feval3 (known.loop-j-2.sx, known.loop-j-2.sy, known.loop-j-2.sz) ≡ get_or (rcb_table P) digit proj_identity =
+        ap feval3 sel-is ∙ sel-value t (rcb_table_upto P 15) digit _ I.3 (one-identity {𝓁}) dlt in
+    let sr : in_range3 (known.loop-j-2.sx, known.loop-j-2.sy, known.loop-j-2.sz) =
+        subst in_range3 (sym sel-is)
+          (sel-in-range t (leb 1 digit && ltb digit 16) (digit - 1) (replicate 6 0, field-ONE_MONT-value {𝓁}, replicate 6 0)
+            I.2 (one-range {𝓁})) in
+    elim known.if-top.branch [
+      inl way ↦
+        let i95 : i' ≡ 95 = grind (known.top.is, way.if-top.is) in
+        let win : (i' ≤ 95) → rcb_windows (rcb_table P) K i' (feval3 known.if-top.acc) ≡ rcb_window_mul K P =
+            λ h. ap (λ a. rcb_windows (rcb_table P) K i' (feval3 a)) way.acc-is
+                 ∙ ap (rcb_windows (rcb_table P) K i') (sv ∙ ap (λ d. get_or (rcb_table P) d proj_identity) hd)
+                 ∙ ap (λ n. rcb_windows (rcb_table P) K n (get_or (rcb_table P) (twin-digit K n) proj_identity)) i95 in
+        (omega (known.i.is, I.0), I.1, I.2, I.3, rw way.acc-is sr, win)
+    | inr way ↦
+        let below : known.loop-i.i ≡ suc i' = omega (known.i.is, known.loop-i-test.is) in
+        let le95 : known.loop-i.i ≤ 95 = grind (known.top.is, way.if-top.is, known.i.is, known.loop-i-test.is, I.0) in
+        let old = I.5 le95 in
+        let dbl : feval3 known.if-not-top.acc ≡ rcb_doubles 4 (feval3 known.loop-i.acc) =
+            elim known.if-not-top.branch [
+              inl nt ↦
+                let d4 : nt.loop-d.d ≡ 4 = omega (nt.loop-d.invariant.0, nt.loop-d-test.is) in
+                ap feval3 nt.acc-is ∙ rw d4 at nt.loop-d.invariant.2
+            | inr tp ↦ absurd (grind (tp.if-not-top.is, way.if-top.is))
+            ] in
+        let win : (i' ≤ 95) → rcb_windows (rcb_table P) K i' (feval3 known.if-top.acc) ≡ rcb_window_mul K P =
+            λ h. ap (λ a. rcb_windows (rcb_table P) K i' (feval3 a)) way.acc-is
+                 ∙ ap (rcb_windows (rcb_table P) K i')
+                     (way.add-else-top.ensures.value ∙ ap₂ rcb_add dbl (sv ∙ ap (λ d. get_or (rcb_table P) d proj_identity) hd))
+                 ∙ rw below at old in
+        (omega (known.i.is, I.0), I.1, I.2, I.3, rw way.acc-is way.add-else-top.ensures.range, win)
+    ]

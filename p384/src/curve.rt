@@ -1,0 +1,205 @@
+// Ported from AUCurves, p384-safe-rust/src/g1_a3_extracted.rs (AUCurves f1df41d1d9c2): Rust
+// that Rocq extracted from AUCurves' a = −3 specialisations of the complete projective formulas
+// of Renes, Costello and Batina (2015), Algorithms 4 (addition) and 6 (doubling). Copyright (c)
+// 2021 Concordium Blockchain Research Center Aarhus, MIT License (third_party/aucurves/LICENSE).
+// Modified for Rattle, 2026-12-20: see docs/PORTING.md.
+
+//! Points of P-384 in homogeneous projective coordinates (X : Y : Z), each coordinate a field
+//! element in the Montgomery domain; the point at infinity is (0 : 1 : 0). The addition and
+//! doubling are the complete formulas for a = −3: no input is special, the point at infinity
+//! and doubling included. Their contracts say that they compute `specs.rcb_add` and
+//! `specs.rcb_double` (p384/specs/Rcb.antt), the same chains of field operations on elements.
+
+use crate::fiat::{self, fe};
+use crate::field;
+
+ghost { use Rattle.p384spec.specs.P384 as twin };
+
+/// (X, Y, Z), each in the Montgomery domain: AUCurves' `X || Y || Z` buffer of 144 bytes.
+pub type point = (fe, fe, fe);
+
+/// p384_g1_add_a3_extracted: arg0 + arg1 by RCB Algorithm 4 (a = −3): 14 multiplications and
+/// 29 additions and subtractions, in the order that Rocq extracted.
+pub fn add(out: &mut point, arg0: &point, arg1: &point)
+    requires arg0_range { specs.in_range3 arg0.now }
+    requires arg1_range { specs.in_range3 arg1.now }
+    ensures range { specs.in_range3 out.new }
+    ensures value { specs.feval3 out.new ≡ specs.rcb_add (specs.feval3 arg0.now) (specs.feval3 arg1.now) }
+{
+    let X1: fe = arg0.0;
+    let Y1: fe = arg0.1;
+    let Z1: fe = arg0.2;
+    let X2: fe = arg1.0;
+    let Y2: fe = arg1.1;
+    let Z2: fe = arg1.2;
+    let cB: fe = field::B_MONT;
+    let mut t0: fe = [0u64; 6];
+    let mut t1: fe = [0u64; 6];
+    let mut t2: fe = [0u64; 6];
+    let mut m1: fe = [0u64; 6];
+    let mut m2: fe = [0u64; 6];
+    let mut m3: fe = [0u64; 6];
+    let mut m4: fe = [0u64; 6];
+    let mut t3f: fe = [0u64; 6];
+    let mut m5: fe = [0u64; 6];
+    let mut m6: fe = [0u64; 6];
+    let mut m7: fe = [0u64; 6];
+    let mut m8: fe = [0u64; 6];
+    let mut t4m: fe = [0u64; 6];
+    let mut m9: fe = [0u64; 6];
+    let mut m10: fe = [0u64; 6];
+    let mut m11: fe = [0u64; 6];
+    let mut m12: fe = [0u64; 6];
+    let mut xz: fe = [0u64; 6];
+    let mut bz: fe = [0u64; 6];
+    let mut u0: fe = [0u64; 6];
+    let mut u1: fe = [0u64; 6];
+    let mut wv: fe = [0u64; 6];
+    let mut uu: fe = [0u64; 6];
+    let mut vv: fe = [0u64; 6];
+    let mut bx: fe = [0u64; 6];
+    let mut z2a: fe = [0u64; 6];
+    let mut z3b: fe = [0u64; 6];
+    let mut s0: fe = [0u64; 6];
+    let mut s1: fe = [0u64; 6];
+    let mut s2: fe = [0u64; 6];
+    let mut s3: fe = [0u64; 6];
+    let mut x2a: fe = [0u64; 6];
+    let mut x3b: fe = [0u64; 6];
+    let mut dd: fe = [0u64; 6];
+    let mut p1: fe = [0u64; 6];
+    let mut p2: fe = [0u64; 6];
+    let mut p3: fe = [0u64; 6];
+    let mut p4: fe = [0u64; 6];
+    let mut p5: fe = [0u64; 6];
+    let mut p6: fe = [0u64; 6];
+    let mut X3: fe = [0u64; 6];
+    let mut Y3: fe = [0u64; 6];
+    let mut Z3: fe = [0u64; 6];
+    fiat::mul(&mut t0, &X1, &X2);
+    fiat::mul(&mut t1, &Y1, &Y2);
+    fiat::mul(&mut t2, &Z1, &Z2);
+    fiat::add(&mut m1, &X1, &Y1);
+    fiat::add(&mut m2, &X2, &Y2);
+    fiat::mul(&mut m3, &m1, &m2);
+    fiat::add(&mut m4, &t0, &t1);
+    fiat::sub(&mut t3f, &m3, &m4);
+    fiat::add(&mut m5, &Y1, &Z1);
+    fiat::add(&mut m6, &Y2, &Z2);
+    fiat::mul(&mut m7, &m5, &m6);
+    fiat::add(&mut m8, &t1, &t2);
+    fiat::sub(&mut t4m, &m7, &m8);
+    fiat::add(&mut m9, &X1, &Z1);
+    fiat::add(&mut m10, &X2, &Z2);
+    fiat::mul(&mut m11, &m9, &m10);
+    fiat::add(&mut m12, &t0, &t2);
+    fiat::sub(&mut xz, &m11, &m12);
+    fiat::mul(&mut bz, &cB, &t2);
+    fiat::sub(&mut u0, &xz, &bz);
+    fiat::add(&mut u1, &u0, &u0);
+    fiat::add(&mut wv, &u0, &u1);
+    fiat::sub(&mut uu, &t1, &wv);
+    fiat::add(&mut vv, &t1, &wv);
+    fiat::mul(&mut bx, &cB, &xz);
+    fiat::add(&mut z2a, &t2, &t2);
+    fiat::add(&mut z3b, &z2a, &t2);
+    fiat::sub(&mut s0, &bx, &z3b);
+    fiat::sub(&mut s1, &s0, &t0);
+    fiat::add(&mut s2, &s1, &s1);
+    fiat::add(&mut s3, &s2, &s1);
+    fiat::add(&mut x2a, &t0, &t0);
+    fiat::add(&mut x3b, &x2a, &t0);
+    fiat::sub(&mut dd, &x3b, &z3b);
+    fiat::mul(&mut p1, &t4m, &s3);
+    fiat::mul(&mut p2, &dd, &s3);
+    fiat::mul(&mut p3, &vv, &uu);
+    fiat::add(&mut Y3, &p3, &p2);
+    fiat::mul(&mut p4, &t3f, &vv);
+    fiat::sub(&mut X3, &p4, &p1);
+    fiat::mul(&mut p5, &t4m, &uu);
+    fiat::mul(&mut p6, &t3f, &dd);
+    fiat::add(&mut Z3, &p5, &p6);
+    *out = (X3, Y3, Z3)
+}
+
+/// p384_g1_double_a3_extracted: 2 · arg0 by RCB Algorithm 6 (a = −3): 13 multiplications and
+/// 21 additions and subtractions, in the order that Rocq extracted.
+pub fn double(out: &mut point, arg0: &point)
+    requires arg0_range { specs.in_range3 arg0.now }
+    ensures range { specs.in_range3 out.new }
+    ensures value { specs.feval3 out.new ≡ specs.rcb_double (specs.feval3 arg0.now) }
+{
+    let X1: fe = arg0.0;
+    let Y1: fe = arg0.1;
+    let Z1: fe = arg0.2;
+    let cB: fe = field::B_MONT;
+    let mut t0: fe = [0u64; 6];
+    let mut t1: fe = [0u64; 6];
+    let mut t2: fe = [0u64; 6];
+    let mut m1: fe = [0u64; 6];
+    let mut t3: fe = [0u64; 6];
+    let mut m2: fe = [0u64; 6];
+    let mut zxz: fe = [0u64; 6];
+    let mut bz: fe = [0u64; 6];
+    let mut y0: fe = [0u64; 6];
+    let mut y1: fe = [0u64; 6];
+    let mut y2: fe = [0u64; 6];
+    let mut x0: fe = [0u64; 6];
+    let mut y3v: fe = [0u64; 6];
+    let mut y4: fe = [0u64; 6];
+    let mut x1v: fe = [0u64; 6];
+    let mut z2a: fe = [0u64; 6];
+    let mut z3b: fe = [0u64; 6];
+    let mut bz2: fe = [0u64; 6];
+    let mut w0: fe = [0u64; 6];
+    let mut w1: fe = [0u64; 6];
+    let mut w2: fe = [0u64; 6];
+    let mut w3: fe = [0u64; 6];
+    let mut x2a: fe = [0u64; 6];
+    let mut x3b: fe = [0u64; 6];
+    let mut dd: fe = [0u64; 6];
+    let mut p1: fe = [0u64; 6];
+    let mut m3: fe = [0u64; 6];
+    let mut yz2: fe = [0u64; 6];
+    let mut p2: fe = [0u64; 6];
+    let mut p3: fe = [0u64; 6];
+    let mut p4: fe = [0u64; 6];
+    let mut X3: fe = [0u64; 6];
+    let mut Y3: fe = [0u64; 6];
+    let mut Z3: fe = [0u64; 6];
+    fiat::mul(&mut t0, &X1, &X1);
+    fiat::mul(&mut t1, &Y1, &Y1);
+    fiat::mul(&mut t2, &Z1, &Z1);
+    fiat::mul(&mut m1, &X1, &Y1);
+    fiat::add(&mut t3, &m1, &m1);
+    fiat::mul(&mut m2, &X1, &Z1);
+    fiat::add(&mut zxz, &m2, &m2);
+    fiat::mul(&mut bz, &cB, &t2);
+    fiat::sub(&mut y0, &bz, &zxz);
+    fiat::add(&mut y1, &y0, &y0);
+    fiat::add(&mut y2, &y1, &y0);
+    fiat::sub(&mut x0, &t1, &y2);
+    fiat::add(&mut y3v, &t1, &y2);
+    fiat::mul(&mut y4, &x0, &y3v);
+    fiat::mul(&mut x1v, &x0, &t3);
+    fiat::add(&mut z2a, &t2, &t2);
+    fiat::add(&mut z3b, &t2, &z2a);
+    fiat::mul(&mut bz2, &cB, &zxz);
+    fiat::sub(&mut w0, &bz2, &z3b);
+    fiat::sub(&mut w1, &w0, &t0);
+    fiat::add(&mut w2, &w1, &w1);
+    fiat::add(&mut w3, &w1, &w2);
+    fiat::add(&mut x2a, &t0, &t0);
+    fiat::add(&mut x3b, &x2a, &t0);
+    fiat::sub(&mut dd, &x3b, &z3b);
+    fiat::mul(&mut p1, &dd, &w3);
+    fiat::add(&mut Y3, &y4, &p1);
+    fiat::mul(&mut m3, &Y1, &Z1);
+    fiat::add(&mut yz2, &m3, &m3);
+    fiat::mul(&mut p2, &yz2, &w3);
+    fiat::sub(&mut X3, &x1v, &p2);
+    fiat::mul(&mut p3, &yz2, &t1);
+    fiat::add(&mut p4, &p3, &p3);
+    fiat::add(&mut Z3, &p4, &p4);
+    *out = (X3, Y3, Z3)
+}

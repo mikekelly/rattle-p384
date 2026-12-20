@@ -1,0 +1,100 @@
+-- The table of the scalar multiplication, as lists: these lemmas cite no goal.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bool use eqb, leb, ltb
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, get_or-eq_default, get_or-map, length, replicate, set, take
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, take_written
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], map, map-append, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.p384.specs.Rcb use ProjPoint, all_in_range3, feval3, in_range3, proj_identity, rcb_add, rcb_double, rcb_table_upto
+
+-- Every entry of n copies of x is x.
+pub replicate-items : {A : Type 0} (n : ℕ) (x : A) (m : ℕ) (e : A) → get_elem? (replicate n x) m ≡ some e → e ≡ x
+unfolding replicate
+replicate-items zero x m e h = absurd (cc h)
+replicate-items (suc n) x zero e h = sym (cc h)
+replicate-items (suc n) x (suc m) e h = replicate-items n x m e h
+
+-- Writing an entry in range keeps every entry in range.
+pub set-in-range : (t : List (List ℕ × List ℕ × List ℕ)) (i : ℕ) (e : List ℕ × List ℕ × List ℕ)
+    → all_in_range3 t → in_range3 e → all_in_range3 (set t i e)
+set-in-range t i e all he m x h = elim (at_set t i m e h) [
+    inl same ↦ rw same.1 he
+  | inr other ↦ all m x other.1
+  ]
+
+-- What an entry of the first n is, through f.
+pub entry-of : {A B : Type 0} (f : A → B) (t : List A) (n m : ℕ) (e : A) (d : B)
+    → m < n → get_elem? t m ≡ some e → get_or (map f (take n t)) m d ≡ f e
+entry-of f [] n m e d lt h = absurd (cc h)
+entry-of f (x ∷ t) zero m e d lt h = absurd omega
+entry-of f (x ∷ t) (suc n) zero e d lt h = ap f (cc h)
+entry-of f (x ∷ t) (suc n) (suc m) e d lt h = entry-of f t n m e d omega h
+
+-- One step of the table's loop: writing entry j0 + 2 at index j0 + 1 extends the twin's table
+-- by its next entry.
+pub table-step : (P : ProjPoint) (t : List (List ℕ × List ℕ × List ℕ)) (j0 : ℕ) (e : List ℕ × List ℕ × List ℕ)
+    → suc j0 < length t
+    → map feval3 (take (suc j0) t) ≡ rcb_table_upto P (suc j0)
+    → feval3 e ≡ cond (eqb (j0 % 2) 0) (rcb_double (get_or (rcb_table_upto P (suc j0)) (j0 / 2) proj_identity))
+                   (rcb_add (get_or (rcb_table_upto P (suc j0)) j0 proj_identity) P)
+    → map feval3 (take (suc (suc j0)) (set t (suc j0) e)) ≡ rcb_table_upto P (suc (suc j0))
+table-step P t j0 e hl h he =
+    ap (map feval3) (take_written t (suc j0) e hl) ∙ map-append feval3 (take (suc j0) t) [ e ] ∙ ap₂ (λ a b. a ++ [ b ]) h he
+
+-- One step of the scan: entry j is chosen if the digit is j, by masks.
+pub scan-step : (t : List (List ℕ × List ℕ × List ℕ)) (digit j m : ℕ) (sx sy sz sx' sy' sz' : List ℕ)
+    (e init : List ℕ × List ℕ × List ℕ)
+    → 1 ≤ j → get_elem? t (j - 1) ≡ some e
+    → m ≡ cond (eqb digit j) (2 ^ 64 - 1) 0
+    → sx' ≡ cond (eqb m 0) sx e.0 → sy' ≡ cond (eqb m 0) sy e.1 → sz' ≡ cond (eqb m 0) sz e.2
+    → (sx, sy, sz) ≡ cond (leb 1 digit && ltb digit j) (get_or t (digit - 1) init) init
+    → (sx', sy', sz') ≡ cond (leb 1 digit && ltb digit (j + 1)) (get_or t (digit - 1) init) init
+scan-step t digit j m sx sy sz sx' sy' sz' e init hj he hm hx hy hz hs = by (eqb digit j) refl
+  where
+    by : (c : Bool) → eqb digit j ≡ c
+        → (sx', sy', sz') ≡ cond (leb 1 digit && ltb digit (j + 1)) (get_or t (digit - 1) init) init
+    by true c =
+        let dj : digit ≡ j = grind in
+        let m1 : eqb m 0 ≡ false = rw (hm, c) refl in
+        let x : sx' ≡ e.0 = rw m1 at hx in
+        let y : sy' ≡ e.1 = rw m1 at hy in
+        let z : sz' ≡ e.2 = rw m1 at hz in
+        let g : get_or t (digit - 1) init ≡ e = rw dj (cc (sym (get_elem?-eq-get_or t init (at_bound t (j - 1) he)) ∙ he)) in
+        let on : (leb 1 digit && ltb digit (j + 1)) ≡ true = grind in
+        rw (on, g, x, y, z) refl
+    by false c =
+        let m0 : eqb m 0 ≡ true = rw (hm, c) refl in
+        let x : sx' ≡ sx = rw m0 at hx in
+        let y : sy' ≡ sy = rw m0 at hy in
+        let z : sz' ≡ sz = rw m0 at hz in
+        let same : (leb 1 digit && ltb digit (j + 1)) ≡ (leb 1 digit && ltb digit j) = grind in
+        rw (same, x, y, z) hs
+
+-- The entry that the scan chose stands for the twin's entry of the digit, and is in range.
+pub sel-value : (t : List (List ℕ × List ℕ × List ℕ)) (L : List ProjPoint) (digit : ℕ) (init : List ℕ × List ℕ × List ℕ)
+    → map feval3 t ≡ L → feval3 init ≡ proj_identity → digit < 16
+    → feval3 (cond (leb 1 digit && ltb digit 16) (get_or t (digit - 1) init) init) ≡ get_or (proj_identity ∷ L) digit proj_identity
+sel-value t L zero init hL hi hd = hi
+sel-value t L (suc d) init hL hi hd = by (ltb (suc d) 16) refl
+  where
+    by : (c : Bool) → ltb (suc d) 16 ≡ c
+        → feval3 (cond (leb 1 (suc d) && ltb (suc d) 16) (get_or t (suc d - 1) init) init) ≡ get_or L d proj_identity
+    by true c =
+        let on : (leb 1 (suc d) && ltb (suc d) 16) ≡ true = grind in
+        let m : suc d - 1 ≡ d = omega in
+        rw (on, m) (sym (get_or-map t init d feval3) ∙ ap (λ l. get_or l d (feval3 init)) hL ∙ ap (get_or L d) hi)
+    by false c = absurd grind
+
+pub sel-in-range : (t : List (List ℕ × List ℕ × List ℕ)) (c : Bool) (k : ℕ) (init : List ℕ × List ℕ × List ℕ)
+    → all_in_range3 t → in_range3 init → in_range3 (cond c (get_or t k init) init)
+sel-in-range t false k init all hi = hi
+sel-in-range t true k init all hi =
+    let cases : (k < length t) ⊎ (length t ≤ k) = omega in
+    elim cases [
+      inl lt ↦ all k (get_or t k init) (get_elem?-eq-get_or t init lt)
+    | inr ge ↦ rw (get_or-eq_default t init ge) hi
+    ]

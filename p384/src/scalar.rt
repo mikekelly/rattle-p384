@@ -1,0 +1,124 @@
+// Ported from AUCurves, p384-safe-rust/src/group.rs (AUCurves f1df41d1d9c2): g1_scalar_mul,
+// the constant-time variable-base scalar multiplication by a fixed 4-bit window, with
+// g1_identity, var_digit, ct_eq_mask and ct_select_limbs_mask, which it calls. Copyright (c)
+// 2021 Concordium Blockchain Research Center Aarhus, MIT License (third_party/aucurves/LICENSE).
+// Modified for Rattle, 2026-12-20: see docs/PORTING.md.
+
+//! k · P for a scalar k below 2^384, held as six little-endian words, by a fixed window of 4
+//! bits from the top: a table of 1P to 15P, then for each of the 96 digits of k, from the most
+//! significant, four doublings and the addition of the table's entry for the digit. The entry
+//! is chosen by a scan of the whole table with masks, so no address and no branch depends on
+//! the digit; digit 0 selects the point at infinity, which the complete addition absorbs.
+
+use crate::fiat::fe;
+use crate::field;
+use crate::curve::{self, point};
+
+ghost { use Rattle.p384spec.specs.P384 as twin };
+ghost { from native.Bool use eqb };
+
+/// g1_identity: the point at infinity, (0 : 1 : 0).
+fn identity() -> point
+    ensures range { specs.in_range3 result }
+    ensures value { specs.feval3 result ≡ specs.proj_identity }
+{
+    ([0u64; 6], field::ONE_MONT, [0u64; 6])
+}
+
+/// ct_eq_mask: all ones when a = b, and 0 when not, with no branch.
+fn ct_eq_mask(a: u64, b: u64) -> u64
+    ensures { result ≡ cond (eqb a b) (2 ^ 64 - 1) 0 }
+{
+    let d: u64 = a ^ b;
+    let nonzero: u64 = (d | d.wrapping_neg()) >> 63u32;
+    nonzero.wrapping_sub(1u64)
+}
+
+/// ct_select_limbs_mask: `a` if mask is 0, and `b` if mask is all ones, by masks. AUCurves
+/// loops over the six words; here the six statements are written out.
+fn ct_select_limbs_mask(a: &fe, b: &fe, mask: u64) -> fe
+    requires { (mask ≡ 0) ⊎ (mask ≡ 2 ^ 64 - 1) }
+    ensures { result ≡ cond (eqb mask 0) a.now b.now }
+{
+    let mut out: fe = [0u64; 6];
+    out[0] = a[0] ^ (mask & (a[0] ^ b[0]));
+    out[1] = a[1] ^ (mask & (a[1] ^ b[1]));
+    out[2] = a[2] ^ (mask & (a[2] ^ b[2]));
+    out[3] = a[3] ^ (mask & (a[3] ^ b[3]));
+    out[4] = a[4] ^ (mask & (a[4] ^ b[4]));
+    out[5] = a[5] ^ (mask & (a[5] ^ b[5]));
+    out
+}
+
+/// var_digit: the i-th 4-bit digit of k, bits 4i to 4i + 3. AUCurves collects the four bits
+/// one at a time, testing that each index is below 384, which for a width of 4 always holds;
+/// the four bits lie in one word, and here they are read with one shift and one mask. i is a
+/// loop counter, never secret.
+fn var_digit(k: &fe, i: usize) -> u64
+    requires { i < 96 }
+    ensures { result ≡ twin.digit (specs.eval k.now) i }
+{
+    (k[i / 16usize] >> (((i % 16usize) * 4usize) as u32)) & 15u64
+}
+
+/// g1_scalar_mul: k · p, where k is the six words' integer, below 2^384 and not reduced
+/// modulo n.
+pub fn scalar_mul(out: &mut point, k: &fe, p: &point)
+    requires { specs.in_range3 p.now }
+    ensures range { specs.in_range3 out.new }
+    ensures value { specs.feval3 out.new ≡ specs.rcb_window_mul (specs.eval k.now) (specs.feval3 p.now) }
+{
+    // t[j - 1] = j · p for j from 1 to 15: an even j is one doubling of t[j/2 - 1], an odd j
+    // one addition of p to t[j - 2]. j is public.
+    let mut t: [point; 15] = [*p; 15];
+    let mut j: usize = 2usize;
+    while j <= 15usize {
+        if j % 2usize == 0usize {
+            let half: point = t[j / 2usize - 1usize];
+            curve::double(&mut t[j - 1usize], &half);
+        } else {
+            let before: point = t[j - 2usize];
+            curve::add(&mut t[j - 1usize], &before, p);
+        }
+        j += 1usize;
+    }
+
+    let mut acc: point = identity();
+    let mut i: usize = 96usize;
+    while i > 0usize {
+        i -= 1usize;
+        // `top` depends only on the loop counter. Before the first window the accumulator is
+        // the point at infinity, so its doublings and its addition are skipped.
+        let top: bool = i + 1usize == 96usize;
+        if !top {
+            let mut d: usize = 0usize;
+            while d < 4usize {
+                let before: point = acc;
+                curve::double(&mut acc, &before);
+                d += 1usize;
+            }
+        }
+        let digit: u64 = var_digit(k, i);
+        // A scan of the whole table: the point at infinity if the digit is 0.
+        let mut sx: fe = [0u64; 6];
+        let mut sy: fe = field::ONE_MONT;
+        let mut sz: fe = [0u64; 6];
+        let mut j: usize = 1usize;
+        while j <= 15usize {
+            let e: point = t[j - 1usize];
+            let m: u64 = ct_eq_mask(digit, j as u64);
+            sx = ct_select_limbs_mask(&sx, &e.0, m);
+            sy = ct_select_limbs_mask(&sy, &e.1, m);
+            sz = ct_select_limbs_mask(&sz, &e.2, m);
+            j += 1usize;
+        }
+        let sel: point = (sx, sy, sz);
+        if top {
+            acc = sel;
+        } else {
+            let before: point = acc;
+            curve::add(&mut acc, &before, &sel);
+        }
+    }
+    *out = acc
+}

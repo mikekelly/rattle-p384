@@ -1,0 +1,41 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.p384.crate.given use field-square_times-given, scalar-scalar_mul-given
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bool use leb, ltb
+from native.List use get_or, length, take
+from std.Bool use cond, ◌&&◌
+from std.List use map
+from std.Path use ◌≡◌
+from Rattle.p384.specs.Field use eval, feval
+from Rattle.p384.specs.Rcb use all_in_range3, feval3, in_range3, rcb_doubles, rcb_table, rcb_table_upto, rcb_window_mul, rcb_windows
+from Rattle.p384spec.specs.P384 use p
+
+-- Each squaring keeps the words below p, and doubles the exponent.
+abbrev pub field-square_times {𝓁} : field-square_times-given {𝓁, _}
+field-square_times = record {
+  loop-_i = λ now. (eval now.o.old < p) × (feval now.o.old ≡ feval now.args.inp.now ^ (2 ^ (now._i + 1)) % p);
+}
+
+-- The table: entries 1 to j − 1 are computed, all are in range. The windows: after window i,
+-- what is left of the twin's loop on the accumulator gives the result. The doublings: d of
+-- them so far. The scan: the entry for the digit if it is in [1, j − 1], else the identity.
+abbrev pub scalar-scalar_mul {𝓁} : scalar-scalar_mul-given {𝓁, _}
+scalar-scalar_mul = record {
+  loop-j = λ now. (2 ≤ now.j) × (now.j ≤ 16) × (length now.t ≡ 15) × all_in_range3 now.t
+    × (map feval3 (take (now.j - 1) now.t) ≡ rcb_table_upto (feval3 now.p.now) (now.j - 1));
+  loop-j-measure = λ now. 16 - now.j;
+  loop-i = λ now. (now.i ≤ 96) × (length now.t ≡ 15) × all_in_range3 now.t
+    × (map feval3 now.t ≡ rcb_table_upto (feval3 now.p.now) 15) × in_range3 now.acc
+    × ((now.i ≤ 95) → rcb_windows (rcb_table (feval3 now.p.now)) (eval now.k.now) now.i (feval3 now.acc)
+                       ≡ rcb_window_mul (eval now.k.now) (feval3 now.p.now));
+  loop-i-measure = λ now. now.i;
+  loop-d = λ now. (now.d ≤ 4) × in_range3 now.acc × (feval3 now.acc ≡ rcb_doubles now.d (feval3 now.acc-initial));
+  loop-d-measure = λ now. 4 - now.d;
+  loop-j-2 = λ now. (1 ≤ now.j) × (now.j ≤ 16)
+    × ((now.sx, now.sy, now.sz)
+       ≡ cond (leb 1 now.digit && ltb now.digit now.j) (get_or now.t (now.digit - 1) (now.sx-initial, now.sy-initial, now.sz-initial))
+           (now.sx-initial, now.sy-initial, now.sz-initial));
+  loop-j-2-measure = λ now. 16 - now.j;
+}

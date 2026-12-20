@@ -1,0 +1,175 @@
+-- Points in homogeneous projective coordinates, and the complete formulas of Renes, Costello and
+-- Batina (2015) for a = −3 (Algorithm 4, addition; Algorithm 6, doubling), as AUCurves' Rocq
+-- extracted them: each step one field operation of the twin, on the elements that the code's
+-- words stand for, in the extracted order and with its names. The code is proved to compute
+-- these; that they compute the twin's group law is a theorem of the paper (docs/PORTING.md).
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌
+from native.Bool use eqb
+from native.List use get_elem?, get_or
+from std.Option use some
+from std.Path use ◌≡◌
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from Rattle.p384spec.specs.P384 use Point, affine, b, digit, fadd, fdiv, fmul, fsub, infinity, p
+from Rattle.p384.specs.Field use eval, feval
+
+-- (X, Y, Z), elements of GF(p).
+abbrev pub ProjPoint : Type 0
+ProjPoint = ℕ × ℕ × ℕ
+
+-- The elements that a point's three Montgomery-domain coordinates stand for.
+abbrev pub feval3 : List ℕ × List ℕ × List ℕ → ProjPoint
+feval3 P = (feval P.0, feval P.1, feval P.2)
+
+-- Each coordinate below p, as fiat's operations require and ensure.
+abbrev pub in_range3 : List ℕ × List ℕ × List ℕ → Type 0
+in_range3 P = (eval P.0 < p) × (eval P.1 < p) × (eval P.2 < p)
+
+-- RCB 2015 Algorithm 4: (X1 : Y1 : Z1) + (X2 : Y2 : Z2), for a = −3.
+abbrev pub rcb_add : ProjPoint → ProjPoint → ProjPoint
+rcb_add P Q =
+    let X1 = P.0 in
+    let Y1 = P.1 in
+    let Z1 = P.2 in
+    let X2 = Q.0 in
+    let Y2 = Q.1 in
+    let Z2 = Q.2 in
+    let cB = b in
+    let t0 = fmul X1 X2 in
+    let t1 = fmul Y1 Y2 in
+    let t2 = fmul Z1 Z2 in
+    let m1 = fadd X1 Y1 in
+    let m2 = fadd X2 Y2 in
+    let m3 = fmul m1 m2 in
+    let m4 = fadd t0 t1 in
+    let t3f = fsub m3 m4 in
+    let m5 = fadd Y1 Z1 in
+    let m6 = fadd Y2 Z2 in
+    let m7 = fmul m5 m6 in
+    let m8 = fadd t1 t2 in
+    let t4m = fsub m7 m8 in
+    let m9 = fadd X1 Z1 in
+    let m10 = fadd X2 Z2 in
+    let m11 = fmul m9 m10 in
+    let m12 = fadd t0 t2 in
+    let xz = fsub m11 m12 in
+    let bz = fmul cB t2 in
+    let u0 = fsub xz bz in
+    let u1 = fadd u0 u0 in
+    let wv = fadd u0 u1 in
+    let uu = fsub t1 wv in
+    let vv = fadd t1 wv in
+    let bx = fmul cB xz in
+    let z2a = fadd t2 t2 in
+    let z3b = fadd z2a t2 in
+    let s0 = fsub bx z3b in
+    let s1 = fsub s0 t0 in
+    let s2 = fadd s1 s1 in
+    let s3 = fadd s2 s1 in
+    let x2a = fadd t0 t0 in
+    let x3b = fadd x2a t0 in
+    let dd = fsub x3b z3b in
+    let p1 = fmul t4m s3 in
+    let p2 = fmul dd s3 in
+    let p3 = fmul vv uu in
+    let Y3 = fadd p3 p2 in
+    let p4 = fmul t3f vv in
+    let X3 = fsub p4 p1 in
+    let p5 = fmul t4m uu in
+    let p6 = fmul t3f dd in
+    let Z3 = fadd p5 p6 in
+    (X3, Y3, Z3)
+
+-- RCB 2015 Algorithm 6: 2 (X1 : Y1 : Z1), for a = −3.
+abbrev pub rcb_double : ProjPoint → ProjPoint
+rcb_double P =
+    let X1 = P.0 in
+    let Y1 = P.1 in
+    let Z1 = P.2 in
+    let cB = b in
+    let t0 = fmul X1 X1 in
+    let t1 = fmul Y1 Y1 in
+    let t2 = fmul Z1 Z1 in
+    let m1 = fmul X1 Y1 in
+    let t3 = fadd m1 m1 in
+    let m2 = fmul X1 Z1 in
+    let zxz = fadd m2 m2 in
+    let bz = fmul cB t2 in
+    let y0 = fsub bz zxz in
+    let y1 = fadd y0 y0 in
+    let y2 = fadd y1 y0 in
+    let x0 = fsub t1 y2 in
+    let y3v = fadd t1 y2 in
+    let y4 = fmul x0 y3v in
+    let x1v = fmul x0 t3 in
+    let z2a = fadd t2 t2 in
+    let z3b = fadd t2 z2a in
+    let bz2 = fmul cB zxz in
+    let w0 = fsub bz2 z3b in
+    let w1 = fsub w0 t0 in
+    let w2 = fadd w1 w1 in
+    let w3 = fadd w1 w2 in
+    let x2a = fadd t0 t0 in
+    let x3b = fadd x2a t0 in
+    let dd = fsub x3b z3b in
+    let p1 = fmul dd w3 in
+    let Y3 = fadd y4 p1 in
+    let m3 = fmul Y1 Z1 in
+    let yz2 = fadd m3 m3 in
+    let p2 = fmul yz2 w3 in
+    let X3 = fsub x1v p2 in
+    let p3 = fmul yz2 t1 in
+    let p4 = fadd p3 p3 in
+    let Z3 = fadd p4 p4 in
+    (X3, Y3, Z3)
+
+-- The point at infinity, (0 : 1 : 0).
+abbrev pub proj_identity : ProjPoint
+proj_identity = (0, 1, 0)
+
+-- The 4-bit window of the twin's `window_mul` (p384spec/specs/P384.antt), with the formulas
+-- above in place of the affine group law: the same table, the same digits, the same order of
+-- doublings and additions. This is what the code's scalar multiplication computes.
+
+abbrev pub rcb_table_upto : ProjPoint → ℕ → List ProjPoint
+rcb_table_upto P zero = []
+rcb_table_upto P (suc zero) = [ P ]
+rcb_table_upto P (suc (suc j)) =
+    let t = rcb_table_upto P (suc j) in
+    t ++ [ cond (eqb (j % 2) 0) (rcb_double (get_or t (j / 2) proj_identity)) (rcb_add (get_or t j proj_identity) P) ]
+
+abbrev pub rcb_table : ProjPoint → List ProjPoint
+rcb_table P = proj_identity ∷ rcb_table_upto P 15
+
+abbrev pub rcb_double4 : ProjPoint → ProjPoint
+rcb_double4 acc = rcb_double (rcb_double (rcb_double (rcb_double acc)))
+
+abbrev pub rcb_windows : List ProjPoint → ℕ → ℕ → ProjPoint → ProjPoint
+rcb_windows T k zero acc = acc
+rcb_windows T k (suc i) acc = rcb_windows T k i (rcb_add (rcb_double4 acc) (get_or T (digit k i) proj_identity))
+
+unfoldable pub rcb_window_mul : ℕ → ProjPoint → ProjPoint
+rcb_window_mul k P =
+    let T = rcb_table P in
+    rcb_windows T k 95 (get_or T (digit k 95) proj_identity)
+
+-- From projective coordinates to the twin's points: (X : Y : Z) is (X/Z, Y/Z), or the point
+-- at infinity if Z = 0.
+abbrev pub proj_to_affine : ProjPoint → Point
+proj_to_affine P = cond (eqb P.2 0) infinity (affine (fdiv P.0 P.2) (fdiv P.1 P.2))
+
+-- And back: (x, y) is (x : y : 1).
+abbrev pub affine_to_proj : Point → ProjPoint
+affine_to_proj infinity = proj_identity
+affine_to_proj (affine x y) = (x, y, 1)
+
+-- For the loop invariants of the scalar multiplication: d doublings, and a table of points
+-- whose coordinates are all below p.
+
+abbrev pub rcb_doubles : ℕ → ProjPoint → ProjPoint
+rcb_doubles zero a = a
+rcb_doubles (suc d) a = rcb_double (rcb_doubles d a)
+
+abbrev pub all_in_range3 : List (List ℕ × List ℕ × List ℕ) → Type 0
+all_in_range3 t = (m : ℕ) (e : List ℕ × List ℕ × List ℕ) → get_elem? t m ≡ some e → in_range3 e

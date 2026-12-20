@@ -19,7 +19,7 @@ pub type fe = [u64; 6];
 
 /// fiat_p384_addcarryx_u64: the sum of a carry and two words, as a word and a carry.
 #[inline]
-fn addcarryx_u64(arg1: u8, arg2: u64, arg3: u64) -> (u64, u8)
+pub fn addcarryx_u64(arg1: u8, arg2: u64, arg3: u64) -> (u64, u8)
     requires { arg1 ≤ 1 }
     ensures sum { result.0 + 2 ^ 64 * result.1 ≡ arg1 + arg2 + arg3 }
     ensures carry { result.1 ≤ 1 }
@@ -33,7 +33,7 @@ fn addcarryx_u64(arg1: u8, arg2: u64, arg3: u64) -> (u64, u8)
 /// fiat_p384_subborrowx_u64: arg2 minus a borrow and arg3, as a word and a borrow. fiat
 /// computes in i128; here the same bits come from u128 arithmetic that wraps.
 #[inline]
-fn subborrowx_u64(arg1: u8, arg2: u64, arg3: u64) -> (u64, u8)
+pub fn subborrowx_u64(arg1: u8, arg2: u64, arg3: u64) -> (u64, u8)
     requires { arg1 ≤ 1 }
     ensures difference { result.0 + arg1 + arg3 ≡ arg2 + 2 ^ 64 * result.1 }
     ensures borrow { result.1 ≤ 1 }
@@ -46,7 +46,7 @@ fn subborrowx_u64(arg1: u8, arg2: u64, arg3: u64) -> (u64, u8)
 
 /// fiat_p384_mulx_u64: the product of two words, as its low and high words.
 #[inline]
-fn mulx_u64(arg1: u64, arg2: u64) -> (u64, u64)
+pub fn mulx_u64(arg1: u64, arg2: u64) -> (u64, u64)
     ensures product { result.0 + 2 ^ 64 * result.1 ≡ arg1 * arg2 }
     ensures high { result.1 < 2 ^ 64 - 1 }
 {
@@ -59,7 +59,7 @@ fn mulx_u64(arg1: u64, arg2: u64) -> (u64, u64)
 /// fiat_p384_cmovznz_u64: arg2 if arg1 is 0, and arg3 if it is 1, by a mask. fiat builds the
 /// mask through i8 and i128; here it is 0 - arg1 in u64, which wraps to the same bits.
 #[inline]
-fn cmovznz_u64(arg1: u8, arg2: u64, arg3: u64) -> u64
+pub fn cmovznz_u64(arg1: u8, arg2: u64, arg3: u64) -> u64
     requires { arg1 ≤ 1 }
     ensures { result ≡ cond (eqb arg1 0) arg2 arg3 }
 {

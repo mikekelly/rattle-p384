@@ -6,7 +6,14 @@ from native.Bits use bit_laws
 from native.List use elements
 
 pub mod Arith
+pub mod Bytes
 pub mod Mont
+pub mod Masks
+pub mod Tables
 pub mod Fiat
+pub mod Field
+pub mod Scalar
+pub mod Window
+pub mod Ecdh
 
 pub ruleset default_tactic = (with_elements, bit_laws, elements)

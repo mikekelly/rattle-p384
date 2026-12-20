@@ -1,0 +1,40 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Scalar ⦃this_target : ThisTarget⦄ where
+
+-- The masks and digits of src/scalar.rt, from the lemmas of Masks.
+
+from Rattle.p384.crate.needs use scalar-ct_eq_mask-returns-goal, scalar-ct_select_limbs_mask-returns-goal, scalar-var_digit-returns-goal
+from Rattle.p384.crate.proofs.Masks use digit-of, eq-mask-value, select-word, six-of
+from Prim.Native.Nat use ℕ
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub scalar-ct_eq_mask-returns {𝓁} : scalar-ct_eq_mask-returns-goal {𝓁}
+scalar-ct_eq_mask-returns known =
+    eq-mask-value known.args.a known.args.b known.d.result known.wrapping_neg.result known.nonzero.result
+      known.wrapping_sub.result known.ranges.a known.ranges.b known.d.is known.wrapping_neg.ensures.value
+      known.nonzero.is known.wrapping_sub.ensures.value
+
+pub scalar-ct_select_limbs_mask-returns {𝓁} : scalar-ct_select_limbs_mask-returns-goal {𝓁}
+scalar-ct_select_limbs_mask-returns known =
+    let m = known.args.mask in
+    let h = known.requires in
+    let w0 = select-word known.element-a.value known.element-b.value m known.ranges-a.value known.ranges-b.value h in
+    let w1 = select-word known.element-a-2.value known.element-b-2.value m known.ranges-a-2.value known.ranges-b-2.value h in
+    let w2 = select-word known.element-a-3.value known.element-b-3.value m known.ranges-a-3.value known.ranges-b-3.value h in
+    let w3 = select-word known.element-a-4.value known.element-b-4.value m known.ranges-a-4.value known.ranges-b-4.value h in
+    let w4 = select-word known.element-a-5.value known.element-b-5.value m known.ranges-a-5.value known.ranges-b-5.value h in
+    let w5 = select-word known.element-a-6.value known.element-b-6.value m known.ranges-a-6.value known.ranges-b-6.value h in
+    let A = six-of known.args.a.now known.element-a.is known.element-a-2.is known.element-a-3.is known.element-a-4.is
+      known.element-a-5.is known.element-a-6.is known.ranges.a-length in
+    let B = six-of known.args.b.now known.element-b.is known.element-b-2.is known.element-b-3.is known.element-b-4.is
+      known.element-b-5.is known.element-b-6.is known.ranges.b-length in
+    elim h [
+      inl e ↦ rw (w0, w1, w2, w3, w4, w5, e) A
+    | inr e ↦ rw (w0, w1, w2, w3, w4, w5, e) B
+    ]
+
+pub scalar-var_digit-returns {𝓁} : scalar-var_digit-returns-goal {𝓁}
+scalar-var_digit-returns known =
+    digit-of known.args.k.now known.args.i known.element-k.value known.ranges.k-length known.ranges.k-items
+      known.requires known.element-k.is

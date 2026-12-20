@@ -1,0 +1,219 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Ecdh ⦃this_target : ThisTarget⦄ where
+
+-- The public functions of src/ecdh.rt: each way out is the matching case of the specs'
+-- public_key_rcb or ecdh_rcb.
+
+from Rattle.p384.crate.needs use
+    ecdh-public_key-returns-then-not-scalar_valid-goal, ecdh-public_key-returns-then-not-to_affine-goal,
+    ecdh-public_key-returns-goal, ecdh-ecdh-returns-then-not-valid_k-valid_q-goal,
+    ecdh-ecdh-returns-then-not-to_affine-goal, ecdh-ecdh-returns-goal
+from Rattle.p384.crate.contracts use field-GX_MONT-value, field-GY_MONT-value, field-ONE_MONT-value
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
+from native.Bool use eqb
+from native.List use drop, replicate, set, take
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from RattleGenerated.Prelude use ◌↔◌
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.p384.specs.Field use eval, feval
+from Rattle.p384.specs.Rcb use ProjPoint, affine_to_proj, feval3, proj_to_affine, rcb_window_mul
+from Rattle.p384.specs.Ecdh use decode_check, decoded, ecdh_rcb, public_key_rcb
+from Rattle.p384spec.specs.P384 use Gx, Gy, Point, affine, infinity, decode_point, encode_point, fdiv, fe2os, i2os, os2i, valid_scalar
+
+-- The base point's words stand for (Gx, Gy, 1).
+base {𝓁} : feval3 (field-GX_MONT-value {𝓁}, field-GY_MONT-value {𝓁}, field-ONE_MONT-value {𝓁}) ≡ (Gx, Gy, 1)
+base = refl
+
+-- The cases of public_key_rcb and ecdh_rcb, one step of their definitions at a time.
+
+abbrev pk-tail : ProjPoint → Option (List ℕ)
+pk-tail R = elim (proj_to_affine R) [ infinity ↦ none | affine x y ↦ some (encode_point x y) ]
+
+abbrev ec-tail : ProjPoint → Option (List ℕ)
+ec-tail R = elim (proj_to_affine R) [ infinity ↦ none | affine x y ↦ some (fe2os x) ]
+
+abbrev pk-at : ℕ → ℕ → ℕ → Bool → Option (List ℕ)
+pk-at X Y Z b = elim (cond b infinity (affine (fdiv X Z) (fdiv Y Z))) [ infinity ↦ none | affine x y ↦ some (encode_point x y) ]
+
+abbrev ec-at : ℕ → ℕ → ℕ → Bool → Option (List ℕ)
+ec-at X Y Z b = elim (cond b infinity (affine (fdiv X Z) (fdiv Y Z))) [ infinity ↦ none | affine x y ↦ some (fe2os x) ]
+
+pk-unfold : (s : List ℕ) → public_key_rcb s ≡ cond (valid_scalar (os2i s)) (pk-tail (rcb_window_mul (os2i s) (Gx, Gy, 1))) none
+unfolding public_key_rcb
+pk-unfold s = refl
+
+pk-invalid : (s : List ℕ) → valid_scalar (os2i s) ≡ false → public_key_rcb s ≡ none
+pk-invalid s h = pk-unfold s ∙ ap (λ b. cond b (pk-tail (rcb_window_mul (os2i s) (Gx, Gy, 1))) none) h
+
+pk-infinity : (s : List ℕ) (X Y Z : ℕ) → valid_scalar (os2i s) ≡ true → rcb_window_mul (os2i s) (Gx, Gy, 1) ≡ (X, Y, Z)
+    → Z ≡ 0 → public_key_rcb s ≡ none
+pk-infinity s X Y Z hv hw hz =
+    let c : eqb Z 0 ≡ true = rw hz refl in
+    pk-unfold s ∙ ap (λ b. cond b (pk-tail (rcb_window_mul (os2i s) (Gx, Gy, 1))) none) hv ∙ ap pk-tail hw ∙ ap (pk-at X Y Z) c
+
+pk-ok : (s : List ℕ) (X Y Z : ℕ) → valid_scalar (os2i s) ≡ true → rcb_window_mul (os2i s) (Gx, Gy, 1) ≡ (X, Y, Z)
+    → Z ≢ 0 → public_key_rcb s ≡ some (encode_point (fdiv X Z) (fdiv Y Z))
+pk-ok s X Y Z hv hw hz =
+    let c : eqb Z 0 ≡ false = grind in
+    pk-unfold s ∙ ap (λ b. cond b (pk-tail (rcb_window_mul (os2i s) (Gx, Gy, 1))) none) hv ∙ ap pk-tail hw ∙ ap (pk-at X Y Z) c
+
+-- The twin's decoding is its check and the point that `decoded` names.
+dp-unfold : (M : List ℕ) → decode_point M ≡ cond (decode_check M) (some (affine (os2i (take 48 (drop 1 M))) (os2i (drop 49 M)))) none
+unfolding decode_point
+dp-unfold M = refl
+
+abbrev ec-mid : List ℕ → Option Point → Option (List ℕ)
+ec-mid s q = elim q [ none ↦ none | some Q ↦ ec-tail (rcb_window_mul (os2i s) (affine_to_proj Q)) ]
+
+ec-unfold : (s M : List ℕ) → ecdh_rcb s M ≡ cond (valid_scalar (os2i s)) (ec-mid s (decode_point M)) none
+unfolding ecdh_rcb
+ec-unfold s M = refl
+
+ec-invalid-k : (s M : List ℕ) → valid_scalar (os2i s) ≡ false → ecdh_rcb s M ≡ none
+ec-invalid-k s M h = ec-unfold s M ∙ ap (λ b. cond b (ec-mid s (decode_point M)) none) h
+
+ec-valid : (s M : List ℕ) → valid_scalar (os2i s) ≡ true → ecdh_rcb s M ≡ ec-mid s (cond (decode_check M) (some (affine (os2i (take 48 (drop 1 M))) (os2i (drop 49 M)))) none)
+ec-valid s M h = ec-unfold s M ∙ ap (λ b. cond b (ec-mid s (decode_point M)) none) h ∙ ap (ec-mid s) (dp-unfold M)
+
+ec-invalid-q : (s M : List ℕ) → valid_scalar (os2i s) ≡ true → decode_check M ≡ false → ecdh_rcb s M ≡ none
+ec-invalid-q s M hv hq =
+    ec-valid s M hv ∙ ap (λ b. ec-mid s (cond b (some (affine (os2i (take 48 (drop 1 M))) (os2i (drop 49 M)))) none)) hq
+
+ec-infinity : (s M : List ℕ) (X Y Z : ℕ) → valid_scalar (os2i s) ≡ true → decode_check M ≡ true
+    → rcb_window_mul (os2i s) (decoded M) ≡ (X, Y, Z) → Z ≡ 0 → ecdh_rcb s M ≡ none
+ec-infinity s M X Y Z hv hq hw hz =
+    let c : eqb Z 0 ≡ true = rw hz refl in
+    ec-valid s M hv ∙ ap (λ b. ec-mid s (cond b (some (affine (os2i (take 48 (drop 1 M))) (os2i (drop 49 M)))) none)) hq
+    ∙ ap ec-tail hw ∙ ap (ec-at X Y Z) c
+
+ec-ok : (s M : List ℕ) (X Y Z : ℕ) → valid_scalar (os2i s) ≡ true → decode_check M ≡ true
+    → rcb_window_mul (os2i s) (decoded M) ≡ (X, Y, Z) → Z ≢ 0 → ecdh_rcb s M ≡ some (fe2os (fdiv X Z))
+ec-ok s M X Y Z hv hq hw hz =
+    let c : eqb Z 0 ≡ false = grind in
+    ec-valid s M hv ∙ ap (λ b. ec-mid s (cond b (some (affine (os2i (take 48 (drop 1 M))) (os2i (drop 49 M)))) none)) hq
+    ∙ ap ec-tail hw ∙ ap (ec-at X Y Z) c
+
+-- What two answers that agree on true say.
+iff-false : (b c : Bool) → ((b ≡ true) ↔ (c ≡ true)) → b ≡ false → c ≡ false
+iff-false b true h hb = absurd (grind (h.1 refl, hb))
+iff-false b false h hb = refl
+
+iff-true : (b c : Bool) → ((b ≡ true) ↔ (c ≡ true)) → b ≡ true → c ≡ true
+iff-true b c h hb = h.0 hb
+
+-- The public key as the code writes it: 04 at 0, then x at 1 and y at 49.
+encode-stores : (W1 W2 P0 N0 P1 N1 : List ℕ) (x y : ℕ)
+    → P0 ≡ drop 1 (set (replicate 97 0) 0 4) → W1 ≡ take 1 (set (replicate 97 0) 0 4) ++ N0 → N0 ≡ i2os 48 x ++ drop 48 P0
+    → P1 ≡ drop 49 W1 → W2 ≡ take 49 W1 ++ N1 → N1 ≡ i2os 48 y ++ drop 48 P1
+    → W2 ≡ encode_point x y
+unfolding replicate
+encode-stores W1 W2 P0 N0 P1 N1 x y p0 w1 n0 p1 w2 n1 = rw (w2, n1, p1, w1, n0, p0) refl
+
+-- The shared secret as the code writes it.
+shared-store : (W1 P0 N0 : List ℕ) (x : ℕ) → P0 ≡ drop 0 (replicate 48 0) → W1 ≡ take 0 (replicate 48 0) ++ N0
+    → N0 ≡ i2os 48 x ++ drop 48 P0 → W1 ≡ fe2os x
+unfolding replicate
+shared-store W1 P0 N0 x p0 w1 n0 = rw (w1, n0, p0) refl
+
+pub ecdh-public_key-returns-then-not-scalar_valid {𝓁} : ecdh-public_key-returns-then-not-scalar_valid-goal {𝓁}
+ecdh-public_key-returns-then-not-scalar_valid known =
+    let d : eval known.borrow-from_bytes.new ≡ os2i known.args.secret.now = known.from_bytes.ensures.value ∙ ap os2i known.split_at.ensures.rest in
+    let v : valid_scalar (os2i known.args.secret.now) ≡ false =
+        rw d at (iff-false _ _ known.scalar_valid.ensures.value known.if-not-scalar_valid.is) in
+    rw (pk-invalid _ v) (refl, known.end-public)
+
+pub ecdh-public_key-returns-then-not-to_affine {𝓁} : ecdh-public_key-returns-then-not-to_affine-goal {𝓁}
+ecdh-public_key-returns-then-not-to_affine known =
+    let d : eval known.borrow-from_bytes.new ≡ os2i known.args.secret.now = known.from_bytes.ensures.value ∙ ap os2i known.split_at.ensures.rest in
+    let v : valid_scalar (os2i known.args.secret.now) ≡ true =
+        rw d at (iff-true _ _ known.scalar_valid.ensures.value known.if-not-scalar_valid.is) in
+    let R = known.borrow-scalar_mul.new in
+    let hw : rcb_window_mul (os2i known.args.secret.now) (Gx, Gy, 1) ≡ (feval R.0, feval R.1, feval R.2) =
+        sym (known.scalar_mul.ensures.value ∙ ap₂ rcb_window_mul d (base {𝓁})) in
+    let hz : feval R.2 ≡ 0 = known.to_affine.ensures.infinity.0 known.if-not-to_affine.is in
+    rw (pk-infinity _ _ _ _ v hw hz) (refl, known.end-public)
+
+pub ecdh-public_key-returns {𝓁} : ecdh-public_key-returns-goal {𝓁}
+ecdh-public_key-returns known =
+    let d : eval known.borrow-from_bytes.new ≡ os2i known.args.secret.now = known.from_bytes.ensures.value ∙ ap os2i known.split_at.ensures.rest in
+    let v : valid_scalar (os2i known.args.secret.now) ≡ true =
+        rw d at (iff-true _ _ known.scalar_valid.ensures.value known.if-not-scalar_valid.is) in
+    let R = known.borrow-scalar_mul.new in
+    let hw : rcb_window_mul (os2i known.args.secret.now) (Gx, Gy, 1) ≡ (feval R.0, feval R.1, feval R.2) =
+        sym (known.scalar_mul.ensures.value ∙ ap₂ rcb_window_mul d (base {𝓁})) in
+    let hz : feval R.2 ≢ 0 = λ z. absurd (grind (known.to_affine.ensures.infinity.1 z, known.if-not-to_affine.is)) in
+    let xv = known.to_affine.ensures.x_value known.if-not-to_affine.is in
+    let yv = known.to_affine.ensures.y_value known.if-not-to_affine.is in
+    let enc = encode-stores known.borrow-index.new known.borrow-index-2.new known.index.result.old known.index.result.new
+      known.index-2.result.old known.index-2.result.new _ _
+      known.index.ensures.value.0 known.index.ensures.value.1 (known.end-value ∙ known.to_bytes.ensures.value)
+      known.index-2.ensures.value.0 known.index-2.ensures.value.1 (known.end-value-2 ∙ known.to_bytes-2.ensures.value) in
+    rw (pk-ok _ _ _ _ v hw hz) (refl, known.end-public ∙ enc ∙ ap₂ encode_point xv yv)
+
+bool-cases : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+bool-cases true = inl refl
+bool-cases false = inr refl
+
+and-false : (a b : Bool) → (a && b) ≡ false → a ≡ true → b ≡ false
+and-false true b h ha = h
+and-false false b h ha = absurd (grind ha)
+
+and-true : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+and-true true true h = (refl, refl)
+and-true true false h = absurd (grind h)
+and-true false b h = absurd (grind h)
+
+pub ecdh-ecdh-returns-then-not-valid_k-valid_q {𝓁} : ecdh-ecdh-returns-then-not-valid_k-valid_q-goal {𝓁}
+ecdh-ecdh-returns-then-not-valid_k-valid_q known =
+    let s = known.args.secret.now in
+    let M = known.args.peer.now in
+    let d : eval known.borrow-from_bytes.new ≡ os2i s = known.from_bytes.ensures.value ∙ ap os2i known.split_at.ensures.rest in
+    let VK = known.scalar_valid-valid_k in
+    let VQ = known.decode_point-valid_q in
+    let none-is : ecdh_rcb s M ≡ none = elim (bool-cases VK.result) [
+        inl kt ↦
+          let v : valid_scalar (os2i s) ≡ true = rw d at (iff-true _ _ VK.ensures.value kt) in
+          let qf : VQ.result ≡ false = and-false _ _ known.if-not-valid_k-valid_q.is kt in
+          let c : decode_check M ≡ false = iff-false _ _ VQ.ensures.valid qf in
+          ec-invalid-q s M v c
+      | inr kf ↦
+          let v : valid_scalar (os2i s) ≡ false = rw d at (iff-false _ _ VK.ensures.value kf) in
+          ec-invalid-k s M v
+      ] in
+    rw none-is (refl, known.end-shared)
+
+pub ecdh-ecdh-returns-then-not-to_affine {𝓁} : ecdh-ecdh-returns-then-not-to_affine-goal {𝓁}
+ecdh-ecdh-returns-then-not-to_affine known =
+    let s = known.args.secret.now in
+    let M = known.args.peer.now in
+    let d : eval known.borrow-from_bytes.new ≡ os2i s = known.from_bytes.ensures.value ∙ ap os2i known.split_at.ensures.rest in
+    let both = and-true _ _ known.if-not-valid_k-valid_q.is in
+    let v : valid_scalar (os2i s) ≡ true = rw d at (iff-true _ _ known.scalar_valid-valid_k.ensures.value both.0) in
+    let c : decode_check M ≡ true = known.decode_point-valid_q.ensures.valid.0 both.1 in
+    let q = known.decode_point-valid_q.ensures.value both.1 in
+    let R = known.borrow-scalar_mul.new in
+    let hw : rcb_window_mul (os2i s) (decoded M) ≡ (feval R.0, feval R.1, feval R.2) =
+        sym (known.scalar_mul.ensures.value ∙ ap₂ rcb_window_mul d q) in
+    let hz : feval R.2 ≡ 0 = known.to_affine.ensures.infinity.0 known.if-not-to_affine.is in
+    rw (ec-infinity s M _ _ _ v c hw hz) (refl, known.end-shared)
+
+pub ecdh-ecdh-returns {𝓁} : ecdh-ecdh-returns-goal {𝓁}
+ecdh-ecdh-returns known =
+    let s = known.args.secret.now in
+    let M = known.args.peer.now in
+    let d : eval known.borrow-from_bytes.new ≡ os2i s = known.from_bytes.ensures.value ∙ ap os2i known.split_at.ensures.rest in
+    let both = and-true _ _ known.if-not-valid_k-valid_q.is in
+    let v : valid_scalar (os2i s) ≡ true = rw d at (iff-true _ _ known.scalar_valid-valid_k.ensures.value both.0) in
+    let c : decode_check M ≡ true = known.decode_point-valid_q.ensures.valid.0 both.1 in
+    let q = known.decode_point-valid_q.ensures.value both.1 in
+    let R = known.borrow-scalar_mul.new in
+    let hw : rcb_window_mul (os2i s) (decoded M) ≡ (feval R.0, feval R.1, feval R.2) =
+        sym (known.scalar_mul.ensures.value ∙ ap₂ rcb_window_mul d q) in
+    let hz : feval R.2 ≢ 0 = λ z. absurd (grind (known.to_affine.ensures.infinity.1 z, known.if-not-to_affine.is)) in
+    let xv = known.to_affine.ensures.x_value known.if-not-to_affine.is in
+    let out = shared-store known.borrow-index.new known.index.result.old known.index.result.new _
+      known.index.ensures.value.0 known.index.ensures.value.1 (known.end-value ∙ known.to_bytes.ensures.value) in
+    rw (ec-ok s M _ _ _ v c hw hz) (refl, known.end-shared ∙ out ∙ ap fe2os xv)

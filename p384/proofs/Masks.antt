@@ -1,0 +1,146 @@
+-- The masks and digits of the scalar multiplication, about numbers alone: these lemmas cite
+-- no goal.
+
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bits use
+    bit_and-two-pow-sub-one, bit_and_comm, bit_or-lt-two-pow, bit_xor-eq-zero_iff, bit_xor-lt-two-pow,
+    bit_xor-zero, bit_xor_cancel_left, le-bit_or_left, le-bit_or_right, two-pow-pos, zero-bit_and, zero-bit_or
+from native.Bool use eqb
+from native.List use get_elem?, length, replicate, set
+from native.Nat use add-mul-div_left, div-div-eq-div-mul, pow-add
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.p384.specs.Field use eval
+
+-- AUCurves' ct_eq_mask, step by step: d = a xor b is 0 exactly when a = b; otherwise d or
+-- −d mod 2^64 has its top bit set, so (d or −d) >> 63 is 1, and 1 − 1 is 0, while 0 − 1 wraps
+-- to all ones.
+pub eq-mask-value : (a b d g nz r : ℕ) → a < 2 ^ 64 → b < 2 ^ 64 → d ≡ bit_xor a b
+    → g ≡ (2 ^ 64 - d) % 2 ^ 64 → nz ≡ bit_or d g / 2 ^ 63 → r ≡ (nz + 2 ^ 64 - 1) % 2 ^ 64
+    → r ≡ cond (eqb a b) (2 ^ 64 - 1) 0
+eq-mask-value a b d g nz r ha hb ed eg enz er = by (eqb a b) refl
+  where
+    by : (c : Bool) → eqb a b ≡ c → r ≡ cond c (2 ^ 64 - 1) 0
+    by true e =
+        let ab : a ≡ b = grind in
+        let d0 : d ≡ 0 = ed ∙ (bit_xor-eq-zero_iff a b).1 ab in
+        let g0 : g ≡ 0 = omega (eg, d0) in
+        let o0 : bit_or d g ≡ 0 = rw (d0, g0) (zero-bit_or 0) in
+        omega (er, enz, o0)
+    by false e =
+        let ab : a ≢ b = grind in
+        let dnz : d ≢ 0 = λ z. ab ((bit_xor-eq-zero_iff a b).0 (sym ed ∙ z)) in
+        let dpos : 0 < d = omega dnz in
+        let dlt : d < 2 ^ 64 = rw ed (bit_xor-lt-two-pow 64 a b ha hb) in
+        let gv : g ≡ 2 ^ 64 - d = omega (eg, dpos, dlt) in
+        let glt : g < 2 ^ 64 = omega gv in
+        let small : bit_or d g < 2 ^ 64 = bit_or-lt-two-pow 64 d g dlt glt in
+        let cases : (2 ^ 63 ≤ d) ⊎ (d < 2 ^ 63) = omega in
+        let big : 2 ^ 63 ≤ bit_or d g = elim cases [
+            inl hi ↦ omega (hi, le-bit_or_left d g)
+          | inr lo ↦ omega (lo, gv, le-bit_or_right d g)
+          ] in
+        omega (er, enz, big, small)
+
+-- AUCurves' select of one word: a if the mask is 0, b if it is all ones.
+pub select-word : (a b m : ℕ) → a < 2 ^ 64 → b < 2 ^ 64 → (m ≡ 0) ⊎ (m ≡ 2 ^ 64 - 1)
+    → bit_xor a (bit_and m (bit_xor a b)) ≡ cond (eqb m 0) a b
+select-word a b m ha hb (inl e) = rw (e, zero-bit_and, bit_xor-zero) refl
+select-word a b m ha hb (inr e) =
+    let x = bit_xor a b in
+    let lt : x < 2 ^ 64 = bit_xor-lt-two-pow 64 a b ha hb in
+    let all : bit_and (2 ^ 64 - 1) x ≡ x = bit_and_comm (2 ^ 64 - 1) x ∙ bit_and-two-pow-sub-one 64 x ∙ omega lt in
+    rw (e, all, bit_xor_cancel_left) refl
+
+-- A list of six numbers is what writing them one by one into six zeros gives.
+pub six-of : (l : List ℕ) {v0 v1 v2 v3 v4 v5 : ℕ}
+    → get_elem? l 0 ≡ some v0 → get_elem? l 1 ≡ some v1 → get_elem? l 2 ≡ some v2
+    → get_elem? l 3 ≡ some v3 → get_elem? l 4 ≡ some v4 → get_elem? l 5 ≡ some v5 → length l ≡ 6
+    → set (set (set (set (set (set (replicate 6 0) 0 v0) 1 v1) 2 v2) 3 v3) 4 v4) 5 v5 ≡ l
+unfolding replicate
+six-of (x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ x5 ∷ []) {v0} {v1} {v2} {v3} {v4} {v5} e0 e1 e2 e3 e4 e5 h =
+    let q0 : v0 ≡ x0 = sym (cc e0) in
+    let q1 : v1 ≡ x1 = sym (cc e1) in
+    let q2 : v2 ≡ x2 = sym (cc e2) in
+    let q3 : v3 ≡ x3 = sym (cc e3) in
+    let q4 : v4 ≡ x4 = sym (cc e4) in
+    let q5 : v5 ≡ x5 = sym (cc e5) in
+    rw (q0, q1, q2, q3, q4, q5) refl
+six-of [] e0 e1 e2 e3 e4 e5 h = absurd omega
+six-of (x0 ∷ []) e0 e1 e2 e3 e4 e5 h = absurd omega
+six-of (x0 ∷ x1 ∷ []) e0 e1 e2 e3 e4 e5 h = absurd omega
+six-of (x0 ∷ x1 ∷ x2 ∷ []) e0 e1 e2 e3 e4 e5 h = absurd omega
+six-of (x0 ∷ x1 ∷ x2 ∷ x3 ∷ []) e0 e1 e2 e3 e4 e5 h = absurd omega
+six-of (x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ []) e0 e1 e2 e3 e4 e5 h = absurd omega
+six-of (x0 ∷ x1 ∷ x2 ∷ x3 ∷ x4 ∷ x5 ∷ x6 ∷ l) e0 e1 e2 e3 e4 e5 h = absurd omega
+
+-- Digit s of x + 2^64 H, for s below 16, is digit s of x: 16 divides 2^64 / 2^(4s).
+pub low-digit : (x H s : ℕ) → s < 16 → (x + 2 ^ 64 * H) / 2 ^ (4 * s) % 16 ≡ x / 2 ^ (4 * s) % 16
+low-digit x H s hs =
+    let S = 2 ^ (4 * s) in
+    let T = 2 ^ (60 - 4 * s) in
+    let ex : 4 * s + (4 + (60 - 4 * s)) ≡ 64 = omega in
+    let e : 2 ^ 64 ≡ S * (16 * T) = ap (λ k. 2 ^ k) (sym ex) ∙ pow-add 2 (4 * s) (4 + (60 - 4 * s)) ∙ ap (λ u. S * u) (pow-add 2 4 (60 - 4 * s)) in
+    let split : x + 2 ^ 64 * H ≡ x + S * (16 * T * H) = rw e omega in
+    let d : (x + S * (16 * T * H)) / S ≡ x / S + 16 * T * H = add-mul-div_left x (16 * T * H) {y = S} (two-pow-pos (4 * s)) in
+    ap (λ v. v / S % 16) split ∙ ap (λ v. v % 16) d ∙ omega
+
+-- Word j of six, and the words above it: E / 2^(64 j) is word j plus 2^64 times those above,
+-- so digit s of it is digit s of word j.
+word-digit : (j : ℕ) (k0 k1 k2 k3 k4 k5 w s : ℕ) → k0 < 2 ^ 64 → k1 < 2 ^ 64 → k2 < 2 ^ 64 → k3 < 2 ^ 64
+    → k4 < 2 ^ 64 → s < 16 → get_elem? (k0 ∷ k1 ∷ k2 ∷ k3 ∷ k4 ∷ k5 ∷ []) j ≡ some w
+    → (k0 + 2 ^ 64 * k1 + 2 ^ 128 * k2 + 2 ^ 192 * k3 + 2 ^ 256 * k4 + 2 ^ 320 * k5) / 2 ^ (64 * j) / 2 ^ (4 * s) % 16 ≡ w / 2 ^ (4 * s) % 16
+word-digit zero k0 k1 k2 k3 k4 k5 w s b0 b1 b2 b3 b4 hs hw =
+    let q : w ≡ k0 = sym (cc hw) in
+    let e : (k0 + 2 ^ 64 * k1 + 2 ^ 128 * k2 + 2 ^ 192 * k3 + 2 ^ 256 * k4 + 2 ^ 320 * k5) / 2 ^ (64 * 0) ≡ k0 + 2 ^ 64 * (k1 + 2 ^ 64 * k2 + 2 ^ 128 * k3 + 2 ^ 192 * k4 + 2 ^ 256 * k5) = omega in
+    rw (e, q) (low-digit k0 (k1 + 2 ^ 64 * k2 + 2 ^ 128 * k3 + 2 ^ 192 * k4 + 2 ^ 256 * k5) s hs)
+word-digit (suc zero) k0 k1 k2 k3 k4 k5 w s b0 b1 b2 b3 b4 hs hw =
+    let q : w ≡ k1 = sym (cc hw) in
+    let e : (k0 + 2 ^ 64 * k1 + 2 ^ 128 * k2 + 2 ^ 192 * k3 + 2 ^ 256 * k4 + 2 ^ 320 * k5) / 2 ^ (64 * 1) ≡ k1 + 2 ^ 64 * (k2 + 2 ^ 64 * k3 + 2 ^ 128 * k4 + 2 ^ 192 * k5) = omega in
+    rw (e, q) (low-digit k1 (k2 + 2 ^ 64 * k3 + 2 ^ 128 * k4 + 2 ^ 192 * k5) s hs)
+word-digit (suc (suc zero)) k0 k1 k2 k3 k4 k5 w s b0 b1 b2 b3 b4 hs hw =
+    let q : w ≡ k2 = sym (cc hw) in
+    let e : (k0 + 2 ^ 64 * k1 + 2 ^ 128 * k2 + 2 ^ 192 * k3 + 2 ^ 256 * k4 + 2 ^ 320 * k5) / 2 ^ (64 * 2) ≡ k2 + 2 ^ 64 * (k3 + 2 ^ 64 * k4 + 2 ^ 128 * k5) = omega in
+    rw (e, q) (low-digit k2 (k3 + 2 ^ 64 * k4 + 2 ^ 128 * k5) s hs)
+word-digit (suc (suc (suc zero))) k0 k1 k2 k3 k4 k5 w s b0 b1 b2 b3 b4 hs hw =
+    let q : w ≡ k3 = sym (cc hw) in
+    let e : (k0 + 2 ^ 64 * k1 + 2 ^ 128 * k2 + 2 ^ 192 * k3 + 2 ^ 256 * k4 + 2 ^ 320 * k5) / 2 ^ (64 * 3) ≡ k3 + 2 ^ 64 * (k4 + 2 ^ 64 * k5) = omega in
+    rw (e, q) (low-digit k3 (k4 + 2 ^ 64 * k5) s hs)
+word-digit (suc (suc (suc (suc zero)))) k0 k1 k2 k3 k4 k5 w s b0 b1 b2 b3 b4 hs hw =
+    let q : w ≡ k4 = sym (cc hw) in
+    let e : (k0 + 2 ^ 64 * k1 + 2 ^ 128 * k2 + 2 ^ 192 * k3 + 2 ^ 256 * k4 + 2 ^ 320 * k5) / 2 ^ (64 * 4) ≡ k4 + 2 ^ 64 * (k5) = omega in
+    rw (e, q) (low-digit k4 (k5) s hs)
+word-digit (suc (suc (suc (suc (suc zero))))) k0 k1 k2 k3 k4 k5 w s b0 b1 b2 b3 b4 hs hw =
+    let q : w ≡ k5 = sym (cc hw) in
+    let e : (k0 + 2 ^ 64 * k1 + 2 ^ 128 * k2 + 2 ^ 192 * k3 + 2 ^ 256 * k4 + 2 ^ 320 * k5) / 2 ^ (64 * 5) ≡ k5 + 2 ^ 64 * (0) = omega in
+    rw (e, q) (low-digit k5 (0) s hs)
+word-digit (suc (suc (suc (suc (suc (suc j)))))) k0 k1 k2 k3 k4 k5 w s b0 b1 b2 b3 b4 hs hw = absurd (cc hw)
+
+-- AUCurves' digit i of six words, read from the one word that holds it: word i / 16, bits
+-- 4 (i % 16) to 4 (i % 16) + 3.
+pub digit-of : (k : List ℕ) (i w : ℕ) → length k ≡ 6
+    → ((index item : ℕ) → get_elem? k index ≡ some item → item < 2 ^ 64) → i < 96
+    → get_elem? k (i / 16) ≡ some w
+    → bit_and (w / 2 ^ ((i % 16) * 4)) 15 ≡ eval k / 2 ^ (4 * i) % 16
+digit-of (k0 ∷ k1 ∷ k2 ∷ k3 ∷ k4 ∷ k5 ∷ []) i w h items hi hw =
+    let s = i % 16 in
+    let j = i / 16 in
+    let E = k0 + 2 ^ 64 * k1 + 2 ^ 128 * k2 + 2 ^ 192 * k3 + 2 ^ 256 * k4 + 2 ^ 320 * k5 in
+    let mask : bit_and (w / 2 ^ (s * 4)) 15 ≡ w / 2 ^ (4 * s) % 16 =
+        bit_and-two-pow-sub-one 4 (w / 2 ^ (s * 4)) ∙ ap (λ t. w / 2 ^ t % 16) omega in
+    let split : 2 ^ (4 * i) ≡ 2 ^ (64 * j) * 2 ^ (4 * s) = ap (λ t. 2 ^ t) omega ∙ pow-add 2 (64 * j) (4 * s) in
+    let div : E / 2 ^ (4 * i) ≡ E / 2 ^ (64 * j) / 2 ^ (4 * s) =
+        ap (λ d. E / d) split ∙ sym (div-div-eq-div-mul E (2 ^ (64 * j)) (2 ^ (4 * s))) in
+    let w-d = word-digit j k0 k1 k2 k3 k4 k5 w s (items 0 k0 refl) (items 1 k1 refl) (items 2 k2 refl)
+      (items 3 k3 refl) (items 4 k4 refl) omega hw in
+    mask ∙ sym (ap (λ v. v % 16) div ∙ w-d)
+digit-of [] i w h items hi hw = absurd omega
+digit-of (k0 ∷ []) i w h items hi hw = absurd omega
+digit-of (k0 ∷ k1 ∷ []) i w h items hi hw = absurd omega
+digit-of (k0 ∷ k1 ∷ k2 ∷ []) i w h items hi hw = absurd omega
+digit-of (k0 ∷ k1 ∷ k2 ∷ k3 ∷ []) i w h items hi hw = absurd omega
+digit-of (k0 ∷ k1 ∷ k2 ∷ k3 ∷ k4 ∷ []) i w h items hi hw = absurd omega
+digit-of (k0 ∷ k1 ∷ k2 ∷ k3 ∷ k4 ∷ k5 ∷ k6 ∷ l) i w h items hi hw = absurd omega

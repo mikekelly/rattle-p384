@@ -1,3 +1,7 @@
 -- What the contracts of src/ name, as `specs.NAME`.
 pub mod Field
+pub mod Rcb
+pub mod Ecdh
 pub from Field use *
+pub from Rcb use *
+pub from Ecdh use *

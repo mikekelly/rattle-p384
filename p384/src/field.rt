@@ -1,0 +1,244 @@
+//! GF(p) beyond fiat's operations: the Montgomery constants, conversions into and out of the
+//! Montgomery domain (by fiat's multiplication), inversion by Fermat's little theorem, the
+//! big-endian bytes of SEC 1, and the comparisons that validation needs. None of this is
+//! ported: fiat's to_bytes and from_bytes are little-endian, and AUCurves inverts by
+//! Bernstein–Yang divsteps; docs/PORTING.md says why each was replaced.
+
+use crate::fiat::{self, fe};
+
+ghost { use Rattle.p384spec.specs.P384 as twin };
+ghost { from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian };
+ghost { from native.Bool use ltb };
+
+/// R mod p: 1 in the Montgomery domain (AUCurves' ONE_MONT).
+pub const ONE_MONT: fe = [
+    0xffffffff00000001u64, 0x00000000ffffffffu64, 0x0000000000000001u64,
+    0x0000000000000000u64, 0x0000000000000000u64, 0x0000000000000000u64,
+];
+
+/// R² mod p: what fiat's to_montgomery multiplies by.
+const R2: fe = [
+    0xfffffffe00000001u64, 0x0000000200000000u64, 0xfffffffe00000000u64,
+    0x0000000200000000u64, 0x0000000000000001u64, 0x0000000000000000u64,
+];
+
+/// 1 outside the Montgomery domain: multiplying by it divides by R.
+const ONE_RAW: fe = [1u64, 0u64, 0u64, 0u64, 0u64, 0u64];
+
+/// a = −3 in the Montgomery domain (AUCurves' A_MONT).
+pub const A_MONT: fe = [
+    0x00000003fffffffcu64, 0xfffffffc00000000u64, 0xfffffffffffffffbu64,
+    0xffffffffffffffffu64, 0xffffffffffffffffu64, 0xffffffffffffffffu64,
+];
+
+/// b in the Montgomery domain (AUCurves' B_MONT, and the `cB` literal of the Rocq-extracted
+/// point formulas read as little-endian words).
+pub const B_MONT: fe = [
+    0x081188719d412dccu64, 0xf729add87a4c32ecu64, 0x77f2209b1920022eu64,
+    0xe3374bee94938ae2u64, 0xb62b21f41f022094u64, 0xcd08114b604fbff9u64,
+];
+
+/// The base point's coordinates in the Montgomery domain (AUCurves' GX_MONT and GY_MONT).
+pub const GX_MONT: fe = [
+    0x3dd0756649c0b528u64, 0x20e378e2a0d6ce38u64, 0x879c3afc541b4d6eu64,
+    0x6454868459a30effu64, 0x812ff723614ede2bu64, 0x4d3aadc2299e1513u64,
+];
+
+pub const GY_MONT: fe = [
+    0x23043dad4b03a4feu64, 0xa1bfa8bf7bb4a9acu64, 0x8bade7562e83b050u64,
+    0xc6c3521968f4ffd9u64, 0xdd8002263969a840u64, 0x2b78abc25a15c5e9u64,
+];
+
+/// fiat_p384_to_montgomery: x · R mod p, so that the words stand for x. fiat's function is
+/// its multiplication by R² with the constant folded in; this calls the multiplication.
+pub fn to_montgomery(out1: &mut fe, arg1: &fe)
+    requires { specs.eval arg1.now < twin.p }
+    ensures range { specs.eval out1.new < twin.p }
+    ensures value { specs.feval out1.new ≡ specs.eval arg1.now }
+{
+    let r2: fe = R2;
+    fiat::mul(out1, arg1, &r2)
+}
+
+/// fiat_p384_from_montgomery: x · R⁻¹ mod p, the element that the words stand for, as a
+/// number below p. fiat's function is its multiplication by 1 with the constant folded in;
+/// this calls the multiplication.
+pub fn from_montgomery(out1: &mut fe, arg1: &fe)
+    requires { specs.eval arg1.now < twin.p }
+    ensures range { specs.eval out1.new < twin.p }
+    ensures value { specs.eval out1.new ≡ specs.feval arg1.now }
+{
+    let one: fe = ONE_RAW;
+    fiat::mul(out1, arg1, &one)
+}
+
+/// o = inp^(2^n): one squaring, then n − 1 more.
+pub fn square_times(o: &mut fe, inp: &fe, n: u32)
+    requires inp_range { specs.eval inp.now < twin.p }
+    requires n_pos { 0 < n }
+    ensures o_range { specs.eval o.new < twin.p }
+    ensures value { specs.feval o.new ≡ specs.feval inp.now ^ (2 ^ n) % twin.p }
+{
+    fiat::square(o, inp);
+    for _i in 0u32..n - 1u32 {
+        let o_copy: fe = *o;
+        fiat::square(o, &o_copy)
+    }
+}
+
+/// o = i^(p − 2), which is 1/i for i ≠ 0 and 0 for i = 0 (Fermat's little theorem), by a fixed
+/// chain of 385 squarings and 14 multiplications. x_k below is i^(2^k − 1). The bits of
+/// p − 2, from the top, are 255 ones, a zero, 32 ones, 64 zeros, 30 ones, a zero and a one.
+pub fn invert(o: &mut fe, i: &fe)
+    requires i_range { specs.eval i.now < twin.p }
+    ensures o_range { specs.eval o.new < twin.p }
+    ensures value { specs.feval o.new ≡ twin.finv (specs.feval i.now) }
+{
+    let mut t: fe = [0u64; 6];
+    let mut x2: fe = [0u64; 6];
+    let mut x3: fe = [0u64; 6];
+    let mut x6: fe = [0u64; 6];
+    let mut x12: fe = [0u64; 6];
+    let mut x15: fe = [0u64; 6];
+    let mut x30: fe = [0u64; 6];
+    let mut x60: fe = [0u64; 6];
+    let mut x120: fe = [0u64; 6];
+    let mut x240: fe = [0u64; 6];
+    let mut x255: fe = [0u64; 6];
+    let mut x32: fe = [0u64; 6];
+    let mut acc: fe = [0u64; 6];
+    square_times(&mut t, i, 1u32);
+    fiat::mul(&mut x2, &t, i);
+    prove! { specs.feval x2 ≡ specs.feval i.now ^ (2 ^ 2 - 1) % twin.p };
+    square_times(&mut t, &x2, 1u32);
+    fiat::mul(&mut x3, &t, i);
+    prove! { specs.feval x3 ≡ specs.feval i.now ^ (2 ^ 3 - 1) % twin.p };
+    square_times(&mut t, &x3, 3u32);
+    fiat::mul(&mut x6, &t, &x3);
+    prove! { specs.feval x6 ≡ specs.feval i.now ^ (2 ^ 6 - 1) % twin.p };
+    square_times(&mut t, &x6, 6u32);
+    fiat::mul(&mut x12, &t, &x6);
+    prove! { specs.feval x12 ≡ specs.feval i.now ^ (2 ^ 12 - 1) % twin.p };
+    square_times(&mut t, &x12, 3u32);
+    fiat::mul(&mut x15, &t, &x3);
+    prove! { specs.feval x15 ≡ specs.feval i.now ^ (2 ^ 15 - 1) % twin.p };
+    square_times(&mut t, &x15, 15u32);
+    fiat::mul(&mut x30, &t, &x15);
+    prove! { specs.feval x30 ≡ specs.feval i.now ^ (2 ^ 30 - 1) % twin.p };
+    square_times(&mut t, &x30, 30u32);
+    fiat::mul(&mut x60, &t, &x30);
+    prove! { specs.feval x60 ≡ specs.feval i.now ^ (2 ^ 60 - 1) % twin.p };
+    square_times(&mut t, &x60, 60u32);
+    fiat::mul(&mut x120, &t, &x60);
+    prove! { specs.feval x120 ≡ specs.feval i.now ^ (2 ^ 120 - 1) % twin.p };
+    square_times(&mut t, &x120, 120u32);
+    fiat::mul(&mut x240, &t, &x120);
+    prove! { specs.feval x240 ≡ specs.feval i.now ^ (2 ^ 240 - 1) % twin.p };
+    square_times(&mut t, &x240, 15u32);
+    fiat::mul(&mut x255, &t, &x15);
+    prove! { specs.feval x255 ≡ specs.feval i.now ^ (2 ^ 255 - 1) % twin.p };
+    square_times(&mut t, &x30, 2u32);
+    fiat::mul(&mut x32, &t, &x2);
+    prove! { specs.feval x32 ≡ specs.feval i.now ^ (2 ^ 32 - 1) % twin.p };
+    square_times(&mut t, &x255, 33u32);
+    fiat::mul(&mut acc, &t, &x32);
+    prove! { specs.feval acc ≡ specs.feval i.now ^ ((2 ^ 255 - 1) * 2 ^ 33 + (2 ^ 32 - 1)) % twin.p };
+    square_times(&mut t, &acc, 94u32);
+    fiat::mul(&mut acc, &t, &x30);
+    prove! {
+        specs.feval acc ≡ specs.feval i.now ^ (((2 ^ 255 - 1) * 2 ^ 33 + (2 ^ 32 - 1)) * 2 ^ 94 + (2 ^ 30 - 1)) % twin.p
+    };
+    square_times(&mut t, &acc, 2u32);
+    fiat::mul(o, &t, i)
+}
+
+/// The u64 whose big-endian bytes are the first 8 of `bytes`.
+#[inline]
+fn load64_be(bytes: &[u8]) -> u64
+    requires { 8 ≤ length bytes.now }
+    ensures { result ≡ of_big_endian (take 8 bytes.now) }
+{
+    u64::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7]])
+}
+
+/// Writes the big-endian bytes of `x` to the first 8 of `bytes`.
+#[inline]
+fn store64_be(bytes: &mut [u8], x: u64)
+    requires { 8 ≤ length bytes.old }
+    ensures { bytes.new ≡ big_endian 8 x ++ drop 8 bytes.old }
+{
+    let b = x.to_be_bytes();
+    bytes[0] = b[0];
+    bytes[1] = b[1];
+    bytes[2] = b[2];
+    bytes[3] = b[3];
+    bytes[4] = b[4];
+    bytes[5] = b[5];
+    bytes[6] = b[6];
+    bytes[7] = b[7];
+}
+
+/// The six words of the integer whose 48 big-endian bytes are `bytes` (SEC 1 §2.3.8): the
+/// lowest word from the last 8 bytes.
+pub fn from_bytes(out1: &mut fe, bytes: &[u8])
+    requires { length bytes.now ≡ 48 }
+    ensures value { specs.eval out1.new ≡ twin.os2i bytes.now }
+{
+    out1[0] = load64_be(bytes.split_at(40usize).1);
+    out1[1] = load64_be(bytes.split_at(32usize).1);
+    out1[2] = load64_be(bytes.split_at(24usize).1);
+    out1[3] = load64_be(bytes.split_at(16usize).1);
+    out1[4] = load64_be(bytes.split_at(8usize).1);
+    out1[5] = load64_be(bytes.split_at(0usize).1)
+}
+
+/// The 48 big-endian bytes of the six words' integer (SEC 1 §2.3.7), written to the first 48
+/// of `out1`.
+pub fn to_bytes(out1: &mut [u8], arg1: &fe)
+    requires { 48 ≤ length out1.old }
+    ensures value { out1.new ≡ twin.i2os 48 (specs.eval arg1.now) ++ drop 48 out1.old }
+{
+    store64_be(&mut out1[0usize..], arg1[5]);
+    store64_be(&mut out1[8usize..], arg1[4]);
+    store64_be(&mut out1[16usize..], arg1[3]);
+    store64_be(&mut out1[24usize..], arg1[2]);
+    store64_be(&mut out1[32usize..], arg1[1]);
+    store64_be(&mut out1[40usize..], arg1[0])
+}
+
+/// 1 if the words' integer is below `m` (six words), and 0 if not: the borrow out of
+/// arg1 − m, by fiat's subtraction with borrow, with no branch.
+pub fn lt(arg1: &fe, m: &fe) -> u8
+    ensures { result ≡ cond (ltb (specs.eval arg1.now) (specs.eval m.now)) 1 0 }
+{
+    let (_x1, x2): (u64, u8) = fiat::subborrowx_u64(0u8, arg1[0], m[0]);
+    let (_x3, x4): (u64, u8) = fiat::subborrowx_u64(x2, arg1[1], m[1]);
+    let (_x5, x6): (u64, u8) = fiat::subborrowx_u64(x4, arg1[2], m[2]);
+    let (_x7, x8): (u64, u8) = fiat::subborrowx_u64(x6, arg1[3], m[3]);
+    let (_x9, x10): (u64, u8) = fiat::subborrowx_u64(x8, arg1[4], m[4]);
+    let (_x11, x12): (u64, u8) = fiat::subborrowx_u64(x10, arg1[5], m[5]);
+    x12
+}
+
+/// p, as six words.
+pub const P: fe = [
+    0x00000000ffffffffu64, 0xffffffff00000000u64, 0xfffffffffffffffeu64,
+    0xffffffffffffffffu64, 0xffffffffffffffffu64, 0xffffffffffffffffu64,
+];
+
+/// n, the order of the base point, as six words.
+pub const N: fe = [
+    0xecec196accc52973u64, 0x581a0db248b0a77au64, 0xc7634d81f4372ddfu64,
+    0xffffffffffffffffu64, 0xffffffffffffffffu64, 0xffffffffffffffffu64,
+];
+
+/// Whether two elements below p are equal, by whether their difference is zero.
+pub fn equal(arg1: &fe, arg2: &fe) -> bool
+    requires arg1_range { specs.eval arg1.now < twin.p }
+    requires arg2_range { specs.eval arg2.now < twin.p }
+    ensures { (result ≡ true) ↔ (specs.eval arg1.now ≡ specs.eval arg2.now) }
+{
+    let mut d: fe = [0u64; 6];
+    fiat::sub(&mut d, arg1, arg2);
+    fiat::nonzero(&d) == 0u64
+}

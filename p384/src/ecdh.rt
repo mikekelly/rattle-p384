@@ -1,0 +1,179 @@
+//! The public interface: key pairs and the shared secret of ECDH on P-384, as TLS 1.3 uses
+//! them (RFC 9846 §4.3.8.2 and §7.4.2). Not ported: AUCurves has no ECDH, and the steps here
+//! follow SP 800-56A §5.6.1.2 and §5.7.1.2 and SEC 1 §2.3.3 and §2.3.4.
+
+use crate::fiat::{self, fe};
+use crate::field;
+use crate::curve::point;
+use crate::scalar;
+
+ghost { use Rattle.p384spec.specs.P384 as twin };
+ghost { from native.List use replicate };
+ghost { from native.Bool use ltb, leb };
+
+/// Whether the scalar's integer is in [1, n − 1] (SP 800-56A §5.6.1.2). The two tests are
+/// masks and a subtraction with borrow; their answer is returned, and so is public.
+fn scalar_valid(k: &fe) -> bool
+    ensures { (result ≡ true) ↔ (twin.valid_scalar (specs.eval k.now) ≡ true) }
+{
+    let n: fe = field::N;
+    let below: u8 = field::lt(k, &n);
+    let nonzero: u64 = fiat::nonzero(k);
+    (below == 1u8) & (nonzero != 0u64)
+}
+
+/// Whether (x, y), two elements of GF(p) in the Montgomery domain, satisfies
+/// y² = x³ + a·x + b (AUCurves' g1_is_on_curve_affine, with fiat's equality of canonical
+/// words in place of AUCurves' comparison of arrays).
+fn on_curve(x: &fe, y: &fe) -> bool
+    requires x_range { specs.eval x.now < twin.p }
+    requires y_range { specs.eval y.now < twin.p }
+    ensures { (result ≡ true) ↔ (twin.on_curve (specs.feval x.now) (specs.feval y.now) ≡ true) }
+{
+    let a: fe = field::A_MONT;
+    let b: fe = field::B_MONT;
+    let mut lhs: fe = [0u64; 6];
+    fiat::square(&mut lhs, y);
+    let mut x2: fe = [0u64; 6];
+    fiat::square(&mut x2, x);
+    let mut x3: fe = [0u64; 6];
+    fiat::mul(&mut x3, &x2, x);
+    let mut ax: fe = [0u64; 6];
+    fiat::mul(&mut ax, &a, x);
+    let mut rhs: fe = [0u64; 6];
+    fiat::add(&mut rhs, &x3, &ax);
+    let mut rhs2: fe = [0u64; 6];
+    fiat::add(&mut rhs2, &rhs, &b);
+    field::equal(&lhs, &rhs2)
+}
+
+/// The point that 97 octets encode, as TLS sends it: 04, then x and y in 48 big-endian octets
+/// each (SEC 1 §2.3.4 step 3), with partial public-key validation (SP 800-186 D.1.1.1): x and
+/// y below p, and (x, y) on the curve. On success, `q` is (x : y : 1) in the Montgomery
+/// domain. These are public values, so the checks may branch.
+fn decode_point(q: &mut point, peer: &[u8; 97]) -> bool
+    ensures valid { (result ≡ true) ↔ (specs.decodes peer.now) }
+    ensures range { (result ≡ true) → specs.in_range3 q.new }
+    ensures value { (result ≡ true) → (specs.feval3 q.new ≡ specs.decoded peer.now) }
+{
+    if peer[0] != 4u8 {
+        return false;
+    }
+    let (_head, rest): (&[u8], &[u8]) = peer.split_at(1usize);
+    let (xs, ys): (&[u8], &[u8]) = rest.split_at(48usize);
+    let mut x: fe = [0u64; 6];
+    let mut y: fe = [0u64; 6];
+    field::from_bytes(&mut x, xs);
+    field::from_bytes(&mut y, ys);
+    let p: fe = field::P;
+    if field::lt(&x, &p) != 1u8 || field::lt(&y, &p) != 1u8 {
+        return false;
+    }
+    let mut xm: fe = [0u64; 6];
+    let mut ym: fe = [0u64; 6];
+    field::to_montgomery(&mut xm, &x);
+    field::to_montgomery(&mut ym, &y);
+    if !on_curve(&xm, &ym) {
+        return false;
+    }
+    *q = (xm, ym, field::ONE_MONT);
+    true
+}
+
+/// The affine coordinates of (X : Y : Z), as numbers below p outside the Montgomery domain:
+/// x = X/Z and y = Y/Z, with 1/Z = Z^(p − 2). False, and nothing to read, if Z = 0: the
+/// point at infinity.
+fn to_affine(x: &mut fe, y: &mut fe, r: &point) -> bool
+    requires { specs.in_range3 r.now }
+    ensures infinity { (result ≡ false) ↔ (specs.feval r.now.2 ≡ 0) }
+    ensures x_value { (result ≡ true) → (specs.eval x.new ≡ twin.fdiv (specs.feval r.now.0) (specs.feval r.now.2)) }
+    ensures y_value { (result ≡ true) → (specs.eval y.new ≡ twin.fdiv (specs.feval r.now.1) (specs.feval r.now.2)) }
+{
+    if fiat::nonzero(&r.2) == 0u64 {
+        return false;
+    }
+    let mut zinv: fe = [0u64; 6];
+    field::invert(&mut zinv, &r.2);
+    let mut xm: fe = [0u64; 6];
+    let mut ym: fe = [0u64; 6];
+    fiat::mul(&mut xm, &r.0, &zinv);
+    fiat::mul(&mut ym, &r.1, &zinv);
+    field::from_montgomery(x, &xm);
+    field::from_montgomery(y, &ym);
+    true
+}
+
+/// The public key of a private key, as TLS sends it: Q = dG (SP 800-56A §5.6.1.2) as 04, then
+/// x and y in 48 big-endian octets each (SEC 1 §2.3.3, RFC 9846 §4.3.8.2).
+///
+/// `secret` is d, 48 octets, big-endian. Returns false, and writes 97 zeros, if d is 0 or not
+/// below n; dG is then not computed. dG is never the point at infinity for d in [1, n − 1],
+/// since G has prime order n; if it were, this would also return false.
+pub fn public_key(secret: &[u8; 48], public: &mut [u8; 97]) -> bool
+    ensures {
+        elim (specs.public_key_rcb secret.now) [
+          None ↦ (result ≡ false) × (public.new ≡ replicate 97 0)
+        | Some v ↦ (result ≡ true) × (public.new ≡ v)
+        ]
+    }
+{
+    let mut k: fe = [0u64; 6];
+    field::from_bytes(&mut k, secret.split_at(0usize).1);
+    if !scalar_valid(&k) {
+        *public = [0u8; 97];
+        return false;
+    }
+    let g: point = (field::GX_MONT, field::GY_MONT, field::ONE_MONT);
+    let mut r: point = ([0u64; 6], [0u64; 6], [0u64; 6]);
+    scalar::scalar_mul(&mut r, &k, &g);
+    let mut x: fe = [0u64; 6];
+    let mut y: fe = [0u64; 6];
+    if !to_affine(&mut x, &mut y, &r) {
+        *public = [0u8; 97];
+        return false;
+    }
+    let mut out: [u8; 97] = [0u8; 97];
+    out[0] = 4u8;
+    field::to_bytes(&mut out[1usize..], &x);
+    field::to_bytes(&mut out[49usize..], &y);
+    *public = out;
+    true
+}
+
+/// The ECDH shared secret Z: the x-coordinate of dQ in 48 big-endian octets (SP 800-56A
+/// §5.7.1.2 with cofactor 1, RFC 9846 §7.4.2), where d is our private key and Q the peer's
+/// public key as TLS sends it.
+///
+/// Returns false, and writes 48 zeros, if d is 0 or not below n, if Q fails decoding or
+/// partial public-key validation (not 97 octets of 04 ‖ x ‖ y, x or y not below p, or not
+/// on the curve), or if dQ is the point at infinity.
+pub fn ecdh(secret: &[u8; 48], peer: &[u8; 97], shared: &mut [u8; 48]) -> bool
+    ensures {
+        elim (specs.ecdh_rcb secret.now peer.now) [
+          None ↦ (result ≡ false) × (shared.new ≡ replicate 48 0)
+        | Some z ↦ (result ≡ true) × (shared.new ≡ z)
+        ]
+    }
+{
+    let mut k: fe = [0u64; 6];
+    field::from_bytes(&mut k, secret.split_at(0usize).1);
+    let mut q: point = ([0u64; 6], [0u64; 6], [0u64; 6]);
+    let valid_k: bool = scalar_valid(&k);
+    let valid_q: bool = decode_point(&mut q, peer);
+    if !(valid_k & valid_q) {
+        *shared = [0u8; 48];
+        return false;
+    }
+    let mut r: point = ([0u64; 6], [0u64; 6], [0u64; 6]);
+    scalar::scalar_mul(&mut r, &k, &q);
+    let mut x: fe = [0u64; 6];
+    let mut y: fe = [0u64; 6];
+    if !to_affine(&mut x, &mut y, &r) {
+        *shared = [0u8; 48];
+        return false;
+    }
+    let mut out: [u8; 48] = [0u8; 48];
+    field::to_bytes(&mut out[0usize..], &x);
+    *shared = out;
+    true
+}

@@ -138,14 +138,15 @@ mul (suc k) P = add (mul k P) P
 abbrev pub digit : ℕ → ℕ → ℕ
 digit k i = k / 2 ^ (4 * i) % 16
 
--- The entries 1P, 2P, …, jP of the table, for j ≥ 1, in that order: entry j + 1 is 2 · ((j + 1)/2)P
--- if j + 1 is even, and jP + P if it is odd.
+-- The entries 1P, 2P, …, jP of the table, in that order. Entry m = j + 2, at index j + 1, is
+-- 2 · (m/2)P if m is even, the double of the entry at index m/2 − 1 = j/2; and (m − 1)P + P if
+-- m is odd, the entry at index m − 2 = j plus P.
 abbrev pub table_upto : Point → ℕ → List Point
 table_upto P zero = []
-table_upto P (suc j) =
-    let t = table_upto P j in
-    cond (eqb j 0) [ P ]
-      (t ++ [ cond (eqb (suc j % 2) 0) (double (get_or t (suc j / 2 - 1) infinity)) (add (get_or t (j - 1) infinity) P) ])
+table_upto P (suc zero) = [ P ]
+table_upto P (suc (suc j)) =
+    let t = table_upto P (suc j) in
+    t ++ [ cond (eqb (j % 2) 0) (double (get_or t (j / 2) infinity)) (add (get_or t j infinity) P) ]
 
 -- 0P, 1P, …, 15P: the table, indexed by the digit.
 abbrev pub table : Point → List Point

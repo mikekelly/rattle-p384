@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# The test driver, as a proved whole program with what it calls in //p384: its verdict says
+# that the executable refines the program's MIR. It reads requests on stdin and prints answers.
+rattle_binary(
+    name = "p384cli",
+    deps = [
+        "//p384",
+        "@rattle//library/std",
+    ],
+    o3 = True,
+    whole_program = True,
+)
