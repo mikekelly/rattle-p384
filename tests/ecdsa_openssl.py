@@ -32,7 +32,8 @@ public key is accepted, and a random point not on the curve (x and y below p) is
 points (0, y) and (0, p − y) of the curve are accepted, and (0, y) with x written as p is
 rejected; Wycheproof's ECDH tcId 585, the point with y = 1, is accepted, and with y written as
 p + 1 rejected (the y of a random point is too big to be written as y + p in 48 octets). A
-public key of 97 octets whose first octet is 00, 02, 03, 05, 06, 07 or ff is rejected.
+public key of 97 octets whose first octet is 00, 02, 03, 05, 06, 07 or ff is rejected, by
+OpenSSL too.
 
 The default is 22 rounds, each length twice: with seed 1, 726 checks.
 """
@@ -176,7 +177,10 @@ def main():
         check(f"checkkey {point.hex()}", want, name)
     _, some_pub = key_of(7)
     for first in (0x00, 0x02, 0x03, 0x05, 0x06, 0x07, 0xff):
-        check(f"checkkey {first:02x}{some_pub[1:].hex()}", "invalid", f"checkkey with first octet {first:02x}")
+        point = bytes([first]) + some_pub[1:]
+        if openssl_accepts(point):
+            sys.exit(f"FAIL: OpenSSL accepts the public key with first octet {first:02x}")
+        check(f"checkkey {point.hex()}", "invalid", f"checkkey with first octet {first:02x}")
 
     got = driver.answers(binary, lines)
     failures += [(n, w, g) for n, w, g in zip(names, wanted, got) if w != g]

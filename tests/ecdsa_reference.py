@@ -13,13 +13,16 @@ after the answers to the requests before it.
 - `public D`: the public key dG, 04 ‖ x ‖ y (97 octets), or `invalid` if d is not in [1, n − 1].
 - `ecdh D Q`: the x-coordinate of dQ (48 octets), or `invalid`.
 - `sign D M`: `RS DER`, the signature of M, with k from RFC 6979 §3.2 (HMAC-SHA-384), as r ‖ s
-  (96 octets) and as a DER Ecdsa-Sig-Value; or `invalid` if d is not in [1, n − 1].
+  (96 octets) and as a DER Ecdsa-Sig-Value; or `invalid` if d is not in [1, n − 1], or if four
+  candidates for k all fail, as the library and its twin say (each fails with probability
+  below 2^−194).
 - `verify Q M S`: `valid` or `invalid`, S being r ‖ s.
 - `verifyder Q M S`: `valid` or `invalid`, S being DER, parsed strictly (below).
 - `checkkey Q`: `valid` if Q is a public key that `verify` takes, else `invalid`.
 
-D must be exactly 96 hex digits. M may be any even number of hex digits up to 8192, and Q and S
-up to 1024; more, an odd number, or a digit that is not hex is malformed. A Q that is not 97
+D must be exactly 96 hex digits. M may be any even number of hex digits up to 8192, Q and
+`verify`'s S up to 1024, and `verifyder`'s S up to 16384, as the driver takes them (commit
+f55d2cc); more, an odd number, or a digit that is not hex is malformed. A Q that is not 97
 octets, or for `verify` an S that is not 96 octets, is answered `invalid`. A public key is
 valid when it is 04 ‖ x ‖ y with x and y below p and y² = x³ − 3x + b (mod p); the curve has
 cofactor 1, so such a point has order n.
@@ -45,8 +48,8 @@ B = 0xb3312fa7e23ee7e4988e056be3f82d19181d9c6efe8141120314088f5013875ac656398d8a
 G = (0xaa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760ab7,
      0x3617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5f)
 HEX = set("0123456789abcdefABCDEF")
-LIMITS = {"D": 96, "M": 8192, "Q": 1024, "S": 1024}
-FIELDS = {"public": "D", "ecdh": "DQ", "sign": "DM", "verify": "QMS", "verifyder": "QMS", "checkkey": "Q"}
+LIMITS = {"D": 96, "M": 8192, "Q": 1024, "S": 1024, "T": 16384}     # T: verifyder's DER signature
+FIELDS = {"public": "D", "ecdh": "DQ", "sign": "DM", "verify": "QMS", "verifyder": "QMT", "checkkey": "Q"}
 
 
 class Malformed(Exception):
@@ -109,11 +112,9 @@ def nonces(d, h1):
     v = hmac384(key, v)
     key = hmac384(key, v + b"\x01" + x + h)
     v = hmac384(key, v)
-    while True:
+    for _ in range(4):               # at most four candidates, as the library and its twin
         v = hmac384(key, v)          # one HMAC-SHA-384 output is qlen bits
-        k = int.from_bytes(v, "big")
-        if 1 <= k < N:
-            yield k
+        yield int.from_bytes(v, "big")
         key = hmac384(key, v + b"\x00")
         v = hmac384(key, v)
 
@@ -127,11 +128,14 @@ def sign(d, message):
     h1 = hashlib.sha384(message).digest()
     e = int.from_bytes(h1, "big")
     for k in nonces(d, h1):
+        if not 1 <= k < N:
+            continue
         r = mul(k, G)[0] % N
         s = pow(k, -1, N) * (e + r * d) % N
         if r != 0 and s != 0:
             body = der_integer(r) + der_integer(s)
             return r.to_bytes(48, "big") + s.to_bytes(48, "big"), b"\x30" + bytes([len(body)]) + body
+    return None
 
 
 def verify(point, message, r, s):
@@ -182,7 +186,8 @@ def answer(line):
         return "invalid" if d is None or point is None else mul(d, point)[0].to_bytes(48, "big").hex()
     if command == "sign":
         d = scalar(a[0])
-        return "invalid" if d is None else " ".join(x.hex() for x in sign(d, a[1]))
+        signature = None if d is None else sign(d, a[1])
+        return "invalid" if signature is None else " ".join(x.hex() for x in signature)
     if command == "checkkey":
         return "valid" if decode_point(a[0]) else "invalid"
     point, message, sig = decode_point(a[0]), a[1], a[2]
