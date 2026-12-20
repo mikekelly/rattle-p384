@@ -8,11 +8,25 @@ fiat-crypto
   https://github.com/mit-plv/fiat-crypto, commit 88d4884b1206
   Copyright the fiat-crypto authors (third_party/fiat-crypto/COPYRIGHT).
   MIT OR Apache-2.0 OR BSD-1-Clause, used here under MIT: third_party/fiat-crypto/LICENSE-MIT
+  - p384/src/fiat.rt is ported from fiat-rust/src/p384_64.rs, Rust that fiat-crypto generated
+    from its Coq-verified word-by-word Montgomery template. Modified for Rattle:
+    docs/PORTING.md lists the changes.
 
 AUCurves
   https://github.com/AU-COBRA/AUCurves, commit f1df41d1d9c2
   Copyright (c) 2021 Concordium Blockchain Research Center Aarhus. MIT License:
-  third_party/aucurves/LICENSE
+  third_party/aucurves/LICENSE (the p384-safe-rust crate's Cargo.toml says Apache-2.0)
+  - p384/src/curve.rt is ported from p384-safe-rust/src/g1_a3_extracted.rs, Rust that Rocq
+    extracted for the a = -3 complete formulas of Renes, Costello and Batina (2015).
+  - p384/src/scalar.rt is ported from p384-safe-rust/src/group.rs (g1_scalar_mul, var_digit,
+    ct_eq_mask, ct_select_limbs_mask, g1_identity), and p384/src/field.rt and ecdh.rt take
+    from it the Montgomery-domain constants and the on-curve check.
+    All are modified for Rattle: docs/PORTING.md lists the changes.
+
+rattle-x25519
+  https://github.com/mikekelly/rattle-x25519. Copyright (c) 2026 Mike Kelly. MIT License.
+  - p384spec/lemmas/Pow.antt is adapted from rfc7748/lemmas/Pow.antt, for P-384's p; the
+    layout, the driver's protocol code and the tests follow that repository.
 
 Rattle
   https://github.com/anthropics/rattle, commit 3237c1496bb7566637d2bacf51c67d8c984d4e56
@@ -26,3 +40,4 @@ Test vectors
     Apache License 2.0: testdata/wycheproof/LICENSE.
   - testdata/cavp: from the National Institute of Standards and Technology's Cryptographic
     Algorithm Validation Program.
+  - p384spec/kats and p384/kats state these vectors as theorems (tools/antt_kats.py).
