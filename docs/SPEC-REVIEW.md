@@ -23,8 +23,8 @@ The sources, as read (their hashes are in [SOURCES.md](../SOURCES.md)):
 - RFC 9846, *The Transport Layer Security (TLS) Protocol Version 1.3* (July 2026): §4.3.8.2
   (ECDHE parameters: the uncompressed form, and the checks that peers must make) and §7.4.2
   (the shared secret is the x-coordinate, of fixed length).
-- FIPS 186-5 (February 2023) refers to SP 800-186 for the curves; nothing in the twin cites it
-  directly.
+- FIPS 186-5 (February 2023) refers to SP 800-186 for the curves; `P384.antt` does not cite it
+  directly. `Ecdsa.antt` does: the ECDSA part at the end reviews it, with its other sources.
 
 ## Evidence beyond the reading
 
@@ -68,6 +68,39 @@ The sources, as read (their hashes are in [SOURCES.md](../SOURCES.md)):
 - **The code**, which is proved to compute `public_key_rcb` and `ecdh_rcb`, passes the CAVP,
   Wycheproof and OpenSSL tests (README). That argument also trusts the compiler, as any test of
   a compiled program does.
+
+### ECDSA
+
+- **31 theorems about the ECDSA twin** (`p384spec/kats/specs/Ecdsa.antt`), from RFC 6979
+  A.2.6, P-384 with SHA-384: the public key U of x; for the messages "sample" and "test", h1,
+  the HMACs of RFC 6979 §3.2 steps d to g and of step h's first candidate (whose integer is the
+  RFC's k), R = kG, the signature (the RFC's r and s), u1 G and u2 Q, verification of r ‖ s, its
+  DER encoding and verification of that; the signature of "sample" rejected for "test"; and
+  that signature's DER with a long-form length rejected. A whole signature takes the kernel
+  more steps than its default limit, so each HMAC, hash and scalar multiplication is a theorem
+  by `refl`, and the signature's theorem puts them together with `ap` along the twin's step
+  functions. **21 more** (`Der.antt`) encode chosen r and s, decode them back, and reject BER's
+  other forms and malformed encodings.
+- **29 about the code's specification** (`p384/kats/specs/Ecdsa.antt`): the same statements of
+  `public_key_rcb`, `sign_rcb`, `verify_rcb` and `verify_der_rcb` (`p384/specs/Ecdsa.antt`),
+  with R as `kG_rcb k`, and u1 G and u2 Q as the RCB window's projective triples, which one
+  `rcb_add` puts together; the DER rejection is stated of `verify_der_rcb`. So on these inputs
+  the projective form gives the twin's signatures and verdicts.
+- None of these reaches the retry of RFC 6979 §3.2 step h: the first candidate of both
+  messages is good, and a candidate fails with probability below 2^−194. The retry is checked
+  by reading alone (ECDSA departure 1 and the defect below).
+- **Planted bugs**, each refused by `bazel build --keep_going //p384spec/kats //p384/kats` (for
+  the code spec's, `//p384/kats`, the crate that depends on it) and then undone (`git diff`
+  empty after each):
+
+  | Planted in | Bug | Theorems refused |
+  |---|---|---|
+  | twin | step f's internal octet 0x00 for 0x01 (`drbg_f`) | `rfc6979-sample-sign`, `rfc6979-test-sign`, in both crates |
+  | twin | s = k⁻¹(e − rd) (`nsub` for `nadd` in `signature_of`) | `rfc6979-sample-sign`, `rfc6979-test-sign`, in both crates (s's first octet 0x70 for 0x99, 0x50 for 0xdd) |
+  | twin | `accept` true exactly when x_R mod n ≠ r | `rfc6979-sample-verify`, `rfc6979-test-verify`, `rfc6979-wrong-message`, in both crates |
+  | twin | no leading 00 before a first octet of 128 or more (`der_int_contents`) | in `p384spec/kats`, 11: `der-encode-` and `der-decode-top-bit`, `-leading-zeros`, `-n-minus-one`, `der-reject-negative`, `rfc6979-sample-der`, `rfc6979-test-der`, `rfc6979-sample-verify-der`, `rfc6979-test-verify-der`; in `p384/kats`, the two `-verify-der`; and two steps of `p384/proofs/Der.antt` |
+  | code spec | `kG_rcb` from (Gy, Gx) | `rfc6979-sample-R`, `rfc6979-test-R` |
+  | code spec | `sum_of_rcb` with u1 and u2 swapped | `rfc6979-sample-verify`, `rfc6979-test-verify`, `rfc6979-wrong-message` |
 
 ## Conventions
 
@@ -169,3 +202,143 @@ So the claims stack up like this:
 | `GroupLaws` | Not proved. Closure and associativity of the addition on a nonsingular curve's points, which hold whether or not the curve has a point of order 2; checked numerically by the independent review |
 | The code destroys its intermediate values (SP 800-56A §5.7.1.2, steps 2 and 4) | Not implemented: departure 6 |
 | The twin says what the standards say | Reviewed, above |
+
+# ECDSA: `p384spec/specs/Ecdsa.antt`
+
+The ECDSA twin is the specification that the contracts of `p384::ecdsa` cite, through
+`p384/specs/Ecdsa.antt`. It builds on `P384.antt` (the curve, `window_mul`, `decode_point`,
+`i2os` and `os2i`, reviewed above), on `ModN.antt` (arithmetic modulo n) and on rattle-sha2's
+twin for SHA-384 and HMAC-SHA-384, which is reviewed in that repository. This part compares
+each definition of `Ecdsa.antt` with its source, in the file's order.
+
+The sources, as read (SHA-256 of the files as fetched on 20 December 2026):
+
+- FIPS 186-5, *Digital Signature Standard (DSS)* (February 2023): §6.4.1 (signature
+  generation), §6.4.2 (verification), §6.3.2 and Appendix A.3.3 (the per-message secret of
+  deterministic ECDSA), Appendices B.1 and B.2 (inverse modulo n, conversions).
+  https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.186-5.pdf,
+  `fbb9c7c2ba442f03c57b63b43c888311903c9d0f29f89b06efdebd9b619140c5`.
+- RFC 6979, *Deterministic Usage of the Digital Signature Algorithm (DSA) and Elliptic Curve
+  Digital Signature Algorithm (ECDSA)* (August 2013): §2.3 (bits2int, int2octets,
+  bits2octets), §2.4, §3.2 (generation of k), §3.4 (usage notes), Appendix A.2.6 (the
+  vectors). https://www.rfc-editor.org/rfc/rfc6979.txt,
+  `456e8f17558fdbd206f968b96fc6f1b4a71ea331ab30ad17f711ab3adaa7d701`.
+- RFC 3279 (April 2002) §2.2.3: Ecdsa-Sig-Value. https://www.rfc-editor.org/rfc/rfc3279.txt,
+  `6d3f19f18e17fa1c68da5aaf4021327748fabca840d7300443b77357a1fc1614`.
+- SP 800-186 Appendix D.1.1.1 and D.1.1.2 (partial and full public-key validation), as above,
+  `53c7cf3340528aaa0a7bbeaef947f2099568192367d4341a7d4abceb55f78432`.
+- RFC 10073 (November 2026) §4, read only to check the twin's comment on `raw_signature`.
+  https://www.rfc-editor.org/rfc/rfc10073.txt,
+  `f3c1a1e2499eec60c54a6334281b3341307214c41938230a65dbb711dafb43c0`.
+- ITU-T X.690 (§8.1.2, §8.1.3, §8.3, §8.9, §10.1) and IEEE 1363 were not fetched for this
+  review, which read only from rfc-editor.org and nvlpubs.nist.gov: the clauses below are cited
+  from the reviewer's knowledge of them, not re-read. The DER rules are also checked by the 21
+  KATs of `Der.antt`.
+
+For P-384 with SHA-384, len(n) = qlen = hashlen = hlen = 384 bits = 48 octets, so no
+truncation or padding happens anywhere: every bit-string-to-integer conversion is the integer
+of 48 big-endian octets, `os2i`.
+
+## ECDSA: definitions
+
+| Standard | Twin | Checked |
+|---|---|---|
+| FIPS 186-5 §6.4.1 steps 1 and 2 (§6.4.2 steps 2 and 3): H = Hash(M); E = H if len(n) ≥ hashlen, otherwise the leftmost len(n) bits of H; e is E as an integer (B.2.1: the first bit most significant) | `hash_int M = os2i (sha384 M)` | Yes: len(n) = hashlen = 384, so E = H, and `os2i` of H's 48 octets, the first most significant, is B.2.1's integer. |
+| RFC 6979 §2.3.3: int2octets(x), x < q, as rlen = 8·⌈qlen/8⌉ bits, big-endian. FIPS A.3.3 step 1.1 (B.2.3) | `int2octets x = i2os 48 x` | Yes: rlen = 384 bits = 48 octets. It is used for x = d, and `sign_drbg` discards the result unless d is in [1, n − 1]. |
+| RFC 6979 §2.3.4: bits2octets(b) = int2octets(bits2int(b) mod q), with bits2int (§2.3.2) keeping the leftmost qlen bits. FIPS A.3.3 step 1.2 (B.2.4 with modulus n) | `bits2octets h1 = i2os 48 (os2i h1 % n)` | Yes for h1 of 48 octets, the only input it gets (SHA-384's output): bits2int keeps all 384 bits. |
+| RFC 6979 §3.2 steps b and c: V = 0x01 0x01 …, K = 0x00 0x00 …, 8·⌈hlen/8⌉ bits each | `replicate 48 1`, `replicate 48 0` in `drbg_d` and `drbg_e` | Yes: 48 octets. |
+| §3.2 step d: K = HMAC_K(V ‖ 0x00 ‖ int2octets(x) ‖ bits2octets(h1)); FIPS A.3.3 steps 1.3 to 1.6 | `drbg_init x h1 = drbg_d (int2octets x ++ bits2octets h1)`; `drbg_d seed` = `drbg_e seed (hmac_sha384 (replicate 48 0) (replicate 48 1 ++ (0 ∷ seed)))` | Yes. `hmac_sha384 key text` takes the key first. |
+| Step e: V = HMAC_K(V), with the K of step d (A.3.3 step 1.7) | `drbg_e seed K = drbg_f seed K (hmac_sha384 K (replicate 48 1))` | Yes. |
+| Step f: K = HMAC_K(V ‖ 0x01 ‖ int2octets(x) ‖ bits2octets(h1)) (A.3.3 step 1.8) | `drbg_f seed K V = drbg_g V (hmac_sha384 K (V ++ (1 ∷ seed)))` | Yes. |
+| Step g: V = HMAC_K(V), with the K of step f (A.3.3 step 1.9) | `drbg_g V K = (K, hmac_sha384 K V)` | Yes; the state (K, V) is returned. |
+| Step h.1 and h.2: T empty; while tlen < qlen, V = HMAC_K(V), T = T ‖ V. Step h.3: k = bits2int(T) | In `attempt`, `candidate d e (hmac_sha384 K V) …`; in `candidate`, k = `os2i V1` | Yes: hlen = qlen, so one HMAC fills T, and bits2int(T) is T's integer. |
+| Step h.3: k is accepted if it is in [1, q − 1] and gives r ≠ 0 (§3.4: otherwise k is "unsuitable" and the loop goes on); FIPS A.3.3 step 4 loops while k = 0 or k ≥ n | `signature_of`: `valid_scalar k && not (eqb r 0) && not (eqb s 0)`; `first_some` keeps the first good candidate | k in [1, n − 1] and r ≠ 0: yes. The twin also moves on when s = 0: ECDSA departure 2. |
+| Step h.3, otherwise: K = HMAC_K(V ‖ 0x00), then V = HMAC_K(V) with that new K, and loop (FIPS A.3.3 steps 4.5 and 4.6) | `λ V1. attempt c d e (hmac_sha384 K (V1 ++ [ 0 ])) (hmac_sha384 K V1)` | **No.** The new V is computed with the old K: see the defect below. The new K is right. |
+| RFC 6979 and FIPS A.3.3 loop until a candidate is good | `attempts = 4`; `attempt zero … = none` | ECDSA departure 1. |
+| FIPS 186-5 §6.4: integers modulo n | `ModN.antt`: `nadd x y = (x + y) % n`, `nmul x y = (x * y) % n`, `npow` by squaring and multiplying | `p384spec/lemmas/PowN.antt` proves `npow x b ≡ x ^ b % n`. |
+| FIPS 186-5 §6.4.1 step 4: k⁻¹ mod n by Appendix B.1 (extended Euclid; "Other (constant time) algorithms that produce an equivalent result may be used") | `ninv k = npow k (n - 2)` (`ModN.antt`) | k^(n − 2) is k⁻¹ for k in [1, n − 1] by Fermat's little theorem, which needs n prime; that is not proved here, as p's primality is not (departure 2 above). `signature_of` only keeps s when k is in [1, n − 1]. |
+| Steps 5 to 8: R = [k]G; x_R, the affine x-coordinate, as an integer (SP 800-186 F.1); r = x_R mod n | `window_mul (os2i V1) (affine Gx Gy)` in `candidate`; `x_mod_n (affine x y) = x % n` | Yes, with `window_mul` = `mul` given `GroupLaws` (departure 3 above); k = `os2i V1` is below 2^384, as that proof asks. `x_mod_n infinity = 0`: ECDSA departure 3. |
+| Step 9: s = k⁻¹(e + r·d) mod n | `nmul (ninv k) (nadd e (nmul r d))` | Yes: `nadd` and `nmul` reduce modulo n, and e (possibly ≥ n) is reduced with the sum. |
+| Step 11: if r = 0 or s = 0 and k is deterministic, output failure; with random k, choose another | Another candidate is tried | ECDSA departure 2. |
+| §6.4.1 input 2: d in [1, n − 1] | `sign_drbg d e KV = cond (valid_scalar d) … none` | The twin checks it: ECDSA departure 4. |
+| Step 12: output (r, s) | `raw_of`, `raw_signature r s = i2os 48 r ++ i2os 48 s` | r and s are below n < 256^48, so each fits 48 octets: the r ‖ s form of IEEE 1363. The comment also names "RFC 10073's raw use"; RFC 10073 §4 says instead that an ECDSA component signature "MUST be encoded as an Ecdsa-Sig-Value", that is in DER: the comment is wrong there (the definition is not). |
+| Signature generation, assembled | `sign_hashed d h1 = sign_drbg d (os2i h1) (drbg_init d h1)`; `sign secret M = sign_hashed (os2i secret) (sha384 M)` | Yes: e and h1 come from the same H. d is `os2i` of `secret`, whatever its length, as in `public_key` and `ecdh`; the code takes 48 octets. |
+| FIPS 186-5 §6.4.2 step 1: reject unless r and s are in [1, n − 1] | `verify_point`: r = `os2i (take 48 sig)`, s = `os2i (drop 48 sig)`, and `eqb (length sig) 96 && valid_scalar r && valid_scalar s` | Yes, for the 96-octet r ‖ s form; any other length is rejected. |
+| Steps 4 and 5: w = s⁻¹ mod n, u = e·w mod n, v = r·w mod n | `ninv s`, then `nmul e w`, `nmul r w` in `sum_of` | Yes; s is in [1, n − 1] when `ninv s` matters. |
+| Step 6: R1 = [u]G + [v]Q; reject if R1 is the point at infinity | `sum_of Q e r w = add (window_mul (nmul e w) (affine Gx Gy)) (window_mul (nmul r w) Q)`; `accept r infinity = false` | Yes, Q being a point of the curve (validated); u and v are below n < 2^384. |
+| Steps 7 to 9: x_R as an integer; accept exactly when r = x_R mod n | `accept r (affine x y) = eqb (x % n) r` | Yes. |
+| §6.4.2: "The validity of the public key Q should also be checked (see Appendix D.1 of SP 800-186)" | `verify public M sig`: `decode_point public`, false if it fails | `decode_point` is SP 800-186 D.1.1.1's partial validation (reviewed above); the twin always validates. Full validation (D.1.1.2) also checks nQ = O, which every point of P-384 satisfies, its group having prime order n (h = 1); the twin does not check it. |
+| X.690 §8.3.1 to §8.3.3: an INTEGER's contents are one or more octets, the two's complement of the value, and, when there are two or more, the first nine bits are neither all 0 nor all 1; X.690 §10.1 (DER): definite lengths in the fewest octets | `strip`, `der_int_contents x`: the 48 octets of x without leading zero octets, [0] for x = 0, and a 00 in front when the first octet left is 128 or more | Yes, for 0 ≤ x < 256^48: the result is the shortest two's-complement form of the nonnegative x. |
+| X.690 §8.1.2, §8.1.3.4: INTEGER's identifier octet is 02 (universal tag 2, primitive); a length below 128 is one octet (the short form) | `der_int x = 2 ∷ (length (der_int_contents x) ∷ der_int_contents x)` | Yes: at most 49 octets of contents. |
+| RFC 3279 §2.2.3: Ecdsa-Sig-Value ::= SEQUENCE { r INTEGER, s INTEGER }; X.690 §8.9: a SEQUENCE is constructed, identifier octet 30 (universal tag 16), its contents the encodings of its components in order | `der_signature r s = 48 ∷ (length body ∷ body)` with body = `der_int r ++ der_int s` | Yes: the body has at most 2 · 51 = 102 octets, below 128, so the short form is the DER length. |
+| DER has one encoding per value; a strict decoder accepts only that one | `der_decode S`: read r's length at octet 3 and s's at octet 5 + \|r\|, read the contents as unsigned integers, and accept only if r and s are below 256^48 and `der_signature r s` is S, octet for octet (`same`) | Yes. If S = `der_signature r s`, reading gives r and s back (a leading 00 does not change the integer), so S is accepted; if S is accepted, it is `der_signature` of what was read. Long-form or indefinite lengths, leading 00 or ff octets, a negative INTEGER (its re-encoding has a 00 more), an empty INTEGER (0 encodes as one octet), other tags and trailing octets are all rejected. |
+| | `der_of_raw`, `verify_der public M S` (decode, then `verify` of `raw_signature r s`) | Yes: for r, s below 256^48, `raw_signature r s` splits back into r and s. `verify` then rejects r or s of 0 or ≥ n. |
+| SP 800-186 D.1.1.1 | `public_key_valid public` | `decode_point` succeeds. |
+
+## ECDSA: a defect, the retry's V
+
+RFC 6979 §3.2 step h.3, when a candidate k is not suitable:
+
+    K = HMAC_K(V || 0x00)
+    V = HMAC_K(V)
+
+The second line uses the K just computed, as steps d to g do (and as FIPS 186-5 Appendix A.3.3
+steps 4.5 and 4.6, "Key = HMAC(Key, V || 0x00). V = HMAC(Key, V).").
+The twin's `attempt` computes the next V with the old K:
+
+    attempt (suc c) d e K V =
+        candidate d e (hmac_sha384 K V) (λ V1. attempt c d e (hmac_sha384 K (V1 ++ [ 0 ])) (hmac_sha384 K V1))
+
+and `attempt_rcb` in `p384/specs/Ecdsa.antt` copies it. The fix is to use the new K for V:
+
+    attempt (suc c) d e K V =
+        candidate d e (hmac_sha384 K V)
+          (λ V1. attempt c d e (hmac_sha384 K (V1 ++ [ 0 ])) (hmac_sha384 (hmac_sha384 K (V1 ++ [ 0 ])) V1))
+
+(likewise `attempt_rcb`), with the same change to the continuation that `ecdsa()` and
+`ecdsa_rcb()` in `tools/antt_kats.py` write into the signature theorems. The two differ only
+when the first candidate fails, which happens with probability below 2^−194; so no vector
+here, and no practical test, tells them apart, and the KATs pass either way. Until it is
+fixed, the twin's second to fourth candidates are not RFC 6979's.
+
+## ECDSA: where it departs from the texts
+
+1. **At most four candidates.** RFC 6979 §3.2 step h and FIPS 186-5 Appendix A.3.3 loop until
+   a candidate is good; `attempt` tries `attempts` = 4 and then `sign` says `none`, as the
+   code returns an error. Modelling HMAC's outputs as independent and uniform, a candidate
+   fails when k = 0 or k ≥ n, with probability (2^384 − n + 1)/2^384 < 2^−194.17 (2^384 − n is
+   about 2^189.8); or when r = 0, that is x_R ∈ {0, n}, at most 4 of the n − 1 points kG; or when
+   s = 0, x_R ≡ −e/d modulo n, again at most 4 points (heuristically about 1/n each, so about
+   2/n together). So a candidate fails with probability below 2^−194, and four fail with
+   probability below 2^−776.
+2. **r = 0 and s = 0 are retried.** FIPS 186-5 §6.4.1 step 11 says that if r = 0 or s = 0 and
+   k was generated deterministically, the algorithm outputs failure (its note: a new k "will
+   again lead to the same values"). RFC 6979 §3.2 step h.3 and §3.4 instead call a k that gives
+   r = 0 unsuitable and go on to the next candidate; RFC 6979 says nothing of s = 0. The twin
+   goes on to the next candidate for both. The header's "retried as RFC 6979 §3.4 says when
+   r or s is 0" is exact for r only. The difference needs r = 0 or s = 0 from a valid k, with
+   probability about 2/n.
+3. **R = O counts as r = 0.** `x_mod_n infinity = 0`, so a candidate whose R is the point at
+   infinity is retried. No k in [1, n − 1] gives O, since G has prime order n, so this does not
+   arise. In verification, R1 = O is rejected, as §6.4.2 step 6 says.
+4. **Validity of d is checked by `sign`.** FIPS 186-5 §6.4.1 takes d in [1, n − 1] as an input
+   condition; the twin says `none` for d = 0 or d ≥ n, as the code returns an error.
+5. **Inversion modulo n is by Fermat's little theorem**, which needs n prime (not proved here);
+   FIPS 186-5 Appendix B.1 gives extended Euclid and allows equivalent algorithms. The KATs
+   run the definition.
+6. **The public key is always validated** (SP 800-186 D.1.1.1, partial validation), where
+   §6.4.2 says it "should" be; and only the 97-octet uncompressed form decodes (departure 4
+   above).
+7. **Only DER is accepted.** RFC 3279 §2.2.3 asks for Ecdsa-Sig-Value in ASN.1; `der_decode`
+   takes DER alone, so a BER encoding of a valid signature is rejected.
+8. **Intermediate values are not destroyed** (FIPS 186-5 §6.4.1 step 10 securely destroys k
+   and k⁻¹); as in departure 6 above, the twin states inputs and outputs only.
+
+## ECDSA: from the twin to the code
+
+`p384/specs/Ecdsa.antt` states the twin's `sign`, `verify` and `verify_der` with the code's
+scalar multiplication: `kG_rcb k` is `proj_to_affine (rcb_window_mul k (Gx, Gy, 1))`, and in
+verification u1 G + u2 Q is one `rcb_add` of the two windows' projective results, then
+affine (`sum_of_rcb`). Everything else is the twin's own definitions, imported, including
+the retry of the defect above (`attempt_rcb`). No lemma here yet states `sign_rcb ≡ sign` or
+`verify_rcb ≡ verify`; the 29 KATs check them on RFC 6979's inputs.
