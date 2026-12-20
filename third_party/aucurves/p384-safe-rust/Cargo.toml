@@ -1,0 +1,59 @@
+[package]
+name = "p384-safe-rust"
+version = "0.1.0"
+edition = "2021"
+description = "P384 field arithmetic — fiat-rust leaves + Bernstein-Yang CT inverse"
+license = "Apache-2.0"
+
+[lib]
+name = "p384"
+path = "src/lib.rs"
+
+[[example]]
+name = "bench"
+path = "examples/bench.rs"
+
+[[example]]
+name = "bench_compare"
+path = "examples/bench_compare.rs"
+
+[dependencies]
+fiat-crypto = { path = "../fiat-crypto/fiat-rust" }
+safegcd     = { path = "../safegcd-rs" }
+
+[dev-dependencies]
+# RustCrypto reference implementation for examples/bench_compare.rs.
+# Renamed because this crate's own [lib] is also called `p384`.
+# Pinned and resolvable from the local registry cache (`cargo --offline`).
+# `expose-field` makes RustCrypto's `FieldElement` public, which is what the
+# `rustcrypto_fp_mul` arm of benches/iai_p384.rs needs.  It is additive and
+# dev-only; the group-operation arms are unaffected.
+p384_rc = { package = "p384", version = "=0.13.1", default-features = false, features = ["arithmetic", "expose-field"] }
+
+# Instruction-count harness (benches/iai_p384.rs).  Needs `valgrind` on the
+# host and a runner binary at the SAME version as this crate dependency:
+#     cargo install iai-callgrind-runner --version 0.16.1
+# A version skew between the two is a run-time error, not a build error.
+iai-callgrind = "=0.16.1"
+
+[[bench]]
+name = "iai_p384"
+harness = false
+
+[features]
+extracted = []
+
+# Field-leaf selection from a dependent's manifest; `build.rs` states the
+# precedence.  With none of the three enabled, the selection is by the
+# environment variables `P384_NO_CRYPTOPT` and `P384_S2N_FIELD`, as before.
+#
+# `fiat`: the fiat-rust `fp_mul` / `fp_square`, with no autodetection of
+# CryptOpt.
+fiat = []
+# `cryptopt`: the CryptOpt assembly in `generated/`; the build fails when it
+# cannot be linked.
+cryptopt = []
+# `catcrypt-montmul`: `fp_mul` and `fp_square` call
+# `bignum_montmul_p384_encoded`, supplied by `P384_CATCRYPT_MONTMUL_S=<file.s>`
+# or by another crate of the final link.
+catcrypt-montmul = []

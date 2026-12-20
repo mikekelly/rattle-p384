@@ -1,0 +1,28 @@
+rattle-p384
+Copyright (c) 2026 Mike Kelly. MIT License: LICENSE
+
+It includes material from the following projects, under their own licences. SOURCES.md gives
+URLs, commits and hashes.
+
+fiat-crypto
+  https://github.com/mit-plv/fiat-crypto, commit 88d4884b1206
+  Copyright the fiat-crypto authors (third_party/fiat-crypto/COPYRIGHT).
+  MIT OR Apache-2.0 OR BSD-1-Clause, used here under MIT: third_party/fiat-crypto/LICENSE-MIT
+
+AUCurves
+  https://github.com/AU-COBRA/AUCurves, commit f1df41d1d9c2
+  Copyright (c) 2021 Concordium Blockchain Research Center Aarhus. MIT License:
+  third_party/aucurves/LICENSE
+
+Rattle
+  https://github.com/anthropics/rattle, commit 3237c1496bb7566637d2bacf51c67d8c984d4e56
+  Copyright 2026 Anthropic PBC. Apache License 2.0: third_party/rattle/LICENSE.txt, with
+  Rattle's NOTICE in third_party/rattle/NOTICE.txt
+  - MODULE.bazel repeats the Rust toolchain settings of rattle/MODULE.bazel.
+  - .bazelrc repeats some settings of rattle/.bazelrc.
+
+Test vectors
+  - testdata/wycheproof: C2SP Wycheproof, Copyright 2016-2026 The Wycheproof Authors.
+    Apache License 2.0: testdata/wycheproof/LICENSE.
+  - testdata/cavp: from the National Institute of Standards and Technology's Cryptographic
+    Algorithm Validation Program.
