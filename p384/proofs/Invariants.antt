@@ -3,6 +3,10 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.p384.crate.given use fiatn-invert-given, field-square_times-given, scalar-scalar_mul-given
 from Rattle.p384.crate.given use der-copy_into-given, der-decode-given, der-first-given
+from Rattle.p384.crate.given use signing-copy_into-given, signing-sign-given
+from Rattle.p384.specs.Ecdsa use attempt_rcb, sign_rcb
+from Rattle.p384spec.specs.Ecdsa use raw_of
+from Rattle.p384spec.specs.P384 use os2i
 from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from native.Bool use leb, ltb
 from native.List use get_or, length, take
@@ -69,4 +73,19 @@ der-first = record {
 abbrev pub der-decode {𝓁} : der-decode-given {𝓁, _}
 der-decode = record {
   loop-i = λ now. take now.i now.buf ≡ take now.i now.der.now;
+}
+
+-- signing's copy_into: as der's.
+abbrev pub signing-copy_into {𝓁} : signing-copy_into-given {𝓁, _}
+signing-copy_into = record {
+  loop-i = λ now. (length now.dst.old ≡ length now.args.dst.old)
+    × (now.dst.old ≡ take now.at now.args.dst.old ++ take now.i now.src.now ++ drop (now.at + now.i) now.args.dst.old);
+}
+
+-- sign: after c failed candidates, what is left of the twin's attempts from (K, V) gives the
+-- answer; d and e stay below n, and e is h1's integer modulo n.
+abbrev pub signing-sign {𝓁} : signing-sign-given {𝓁, _}
+signing-sign = record {
+  loop-c = λ now. (now.c ≤ 4) × (eval now.d < n) × (eval now.e < n) × (eval now.e ≡ os2i now.h1 % n)
+    × (sign_rcb now.secret.now now.message.now ≡ raw_of (attempt_rcb (4 - now.c) (eval now.d) (os2i now.h1) now.k now.v));
 }

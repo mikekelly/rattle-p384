@@ -1,0 +1,204 @@
+// Written for rattle-p384. `copy_into` is rattle-ed448's (ed448/src/bytes.rt), as der.rt has
+// it, unchanged.
+
+//! ECDSA signature generation on P-384 with SHA-384 (FIPS 186-5 §6.4.1), with the per-message
+//! secret k chosen deterministically by RFC 6979 §3.2 with HMAC-SHA-384, at most four
+//! candidates (RFC 6979 §3.4; the twin's `attempts`). SHA-384 and HMAC-SHA-384 are
+//! rattle-sha2's, whose contracts give the FIPS 180-4 and RFC 2104 twin; kG is scalar.rt's
+//! window over the RCB formulas; the arithmetic modulo n is fiatn.rt's.
+//!
+//! Timing. No branch or memory address depends on secret data except: whether d is a valid
+//! private key (the answer is returned); and whether a candidate k fails (k = 0 or k ≥ n,
+//! kG the point at infinity, r = 0 or s = 0). For a uniformly random V each of these has
+//! probability below 2^−194, so the number of candidates tried, which the early return
+//! reveals, is 1 except with that probability. to_affine's test of Z = 0 is the kG = O case,
+//! probability 2^−384 at most. r and s are computed with branch-free arithmetic, and only
+//! then is the r = 0 or s = 0 test made. Nothing is proved about timing.
+
+use crate::fiat::{self, fe};
+use crate::fiatn;
+use crate::field;
+use crate::curve::point;
+use crate::scalar;
+use crate::ecdh;
+
+ghost { use Rattle.p384spec.specs.P384 as twin };
+ghost { use Rattle.p384spec.specs.Ecdsa as ecdsa };
+ghost { from native.List use replicate };
+ghost { from Rattle.p384.specs.Lemmas.Twin use RcbLaws };
+
+/// Writes `src` over `dst` from index `at`.
+fn copy_into(dst: &mut [u8], at: usize, src: &[u8])
+    requires { at + length src.now ≤ length dst.old }
+    ensures { dst.new ≡ take at dst.old ++ src.now ++ drop (at + length src.now) dst.old }
+{
+    for i in 0usize..src.len() {
+        dst[at + i] = src[i]
+    }
+}
+
+/// V ‖ sep ‖ seed: the message of the HMACs of RFC 6979 §3.2 steps d (sep = 0x00) and f
+/// (sep = 0x01), where seed is int2octets(x) ‖ bits2octets(h1).
+fn drbg_input(v: &[u8; 48], sep: u8, seed: &[u8; 96]) -> [u8; 145]
+    ensures { result ≡ v.now ++ (sep ∷ seed.now) }
+{
+    let mut out: [u8; 145] = [sep; 145];
+    copy_into(&mut out[0usize..], 49usize, seed);
+    copy_into(&mut out[0usize..], 0usize, v);
+    out
+}
+
+/// V ‖ 0x00: the message of the HMAC that RFC 6979 §3.2 step h.3 makes the next K.
+fn retry_input(v: &[u8; 48]) -> [u8; 49]
+    ensures { result ≡ v.now ++ [ 0 ] }
+{
+    let mut out: [u8; 49] = [0u8; 49];
+    copy_into(&mut out[0usize..], 0usize, v);
+    out
+}
+
+/// RFC 6979 §3.2 steps b to g: K and V before the first candidate, from
+/// seed = int2octets(x) ‖ bits2octets(h1). b, c: V = 0x01 0x01 …, K = 0x00 0x00 …;
+/// d: K = HMAC_K(V ‖ 0x00 ‖ seed); e: V = HMAC_K(V); f: K = HMAC_K(V ‖ 0x01 ‖ seed);
+/// g: V = HMAC_K(V).
+fn drbg(seed: &[u8; 96], k: &mut [u8; 48], v: &mut [u8; 48])
+    ensures { (k.new, v.new) ≡ ecdsa.drbg_d seed.now }
+{
+    let ones: [u8; 48] = [1u8; 48];
+    let zeros: [u8; 48] = [0u8; 48];
+    let in_d: [u8; 145] = drbg_input(&ones, 0u8, seed);
+    let mut k_d: [u8; 48] = [0u8; 48];
+    sha2::hmac_sha384(&zeros, &in_d, &mut k_d);
+    let mut v_e: [u8; 48] = [0u8; 48];
+    sha2::hmac_sha384(&k_d, &ones, &mut v_e);
+    let in_f: [u8; 145] = drbg_input(&v_e, 1u8, seed);
+    let mut k_f: [u8; 48] = [0u8; 48];
+    sha2::hmac_sha384(&k_d, &in_f, &mut k_f);
+    let mut v_g: [u8; 48] = [0u8; 48];
+    sha2::hmac_sha384(&k_f, &v_e, &mut v_g);
+    *k = k_f;
+    *v = v_g
+}
+
+/// FIPS 186-5 §6.4.1 steps 5 to 11 for the candidate k = bits2int(V) (RFC 6979 §3.2 step h.3,
+/// with qlen = hlen = 384): if k is in [1, n − 1], R = kG, r = x_R mod n and
+/// s = k⁻¹ (e + r d) mod n, and if r ≠ 0 and s ≠ 0, true with r ‖ s in `sig`, 48 big-endian
+/// octets each. Otherwise false. d and e are integers below n (not in the Montgomery domain).
+fn candidate(sig: &mut [u8; 96], d: &fe, e: &fe, v: &[u8; 48]) -> bool
+    requires d_range { specs.eval d.now < twin.n }
+    requires e_range { specs.eval e.now < twin.n }
+    ensures {
+        elim (ecdsa.signature_of (specs.eval d.now) (specs.eval e.now) (twin.os2i v.now) (specs.kG_rcb (twin.os2i v.now))) [
+          None ↦ result ≡ false
+        | Some rs ↦ (result ≡ true) × (sig.new ≡ ecdsa.raw_signature rs.0 rs.1)
+        ]
+    }
+{
+    let mut k: fe = [0u64; 6];
+    field::from_bytes(&mut k, v.split_at(0usize).1);
+    if !ecdh::scalar_valid(&k) {
+        return false;
+    }
+    let g: point = (field::GX_MONT, field::GY_MONT, field::ONE_MONT);
+    let mut big_r: point = ([0u64; 6], [0u64; 6], [0u64; 6]);
+    scalar::scalar_mul(&mut big_r, &k, &g);
+    let mut x: fe = [0u64; 6];
+    let mut y: fe = [0u64; 6];
+    if !ecdh::to_affine(&mut x, &mut y, &big_r) {
+        return false;
+    }
+    let mut r: fe = [0u64; 6];
+    fiatn::reduce_once(&mut r, &x);
+    let mut km: fe = [0u64; 6];
+    fiatn::to_montgomery(&mut km, &k);
+    let mut rm: fe = [0u64; 6];
+    fiatn::to_montgomery(&mut rm, &r);
+    let mut dm: fe = [0u64; 6];
+    fiatn::to_montgomery(&mut dm, d);
+    let mut em: fe = [0u64; 6];
+    fiatn::to_montgomery(&mut em, e);
+    let mut rd: fe = [0u64; 6];
+    fiatn::mul(&mut rd, &rm, &dm);
+    let mut sum: fe = [0u64; 6];
+    fiatn::add(&mut sum, &em, &rd);
+    let mut kinv: fe = [0u64; 6];
+    fiatn::invert(&mut kinv, &km);
+    let mut sm: fe = [0u64; 6];
+    fiatn::mul(&mut sm, &kinv, &sum);
+    let mut s: fe = [0u64; 6];
+    fiatn::from_montgomery(&mut s, &sm);
+    let ok: bool = (fiat::nonzero(&r) != 0u64) & (fiat::nonzero(&s) != 0u64);
+    if !ok {
+        return false;
+    }
+    let mut out: [u8; 96] = [0u8; 96];
+    field::to_bytes(&mut out[0usize..], &r);
+    field::to_bytes(&mut out[48usize..], &s);
+    *sig = out;
+    true
+}
+
+/// The ECDSA signature (FIPS 186-5 §6.4.1) with SHA-384 and RFC 6979's deterministic k of
+/// `message` under the private key d whose 48 big-endian octets are `secret`, as 96 octets
+/// r ‖ s, 48 big-endian octets each (IEEE P1363's form).
+///
+/// Returns false, and writes 96 zeros, if d is 0 or not below n, or if four candidates for k
+/// in turn fail (probability below 2^−776).
+pub fn sign(secret: &[u8; 48], message: &[u8], signature: &mut [u8; 96]) -> bool
+    ensures {
+        elim (specs.sign_rcb secret.now message.now) [
+          None ↦ (result ≡ false) × (signature.new ≡ replicate 96 0)
+        | Some v ↦ (result ≡ true) × (signature.new ≡ v)
+        ]
+    }
+    ensures twin {
+        RcbLaws → elim (ecdsa.sign secret.now message.now) [
+          None ↦ (result ≡ false) × (signature.new ≡ replicate 96 0)
+        | Some v ↦ (result ≡ true) × (signature.new ≡ v)
+        ]
+    }
+{
+    let mut d: fe = [0u64; 6];
+    field::from_bytes(&mut d, secret.split_at(0usize).1);
+    if !ecdh::scalar_valid(&d) {
+        *signature = [0u8; 96];
+        return false;
+    }
+    // FIPS 186-5 §6.4.1 steps 1 and 2: h1 = SHA-384(M); e its integer, here reduced modulo n,
+    // which is also bits2octets(h1)'s integer (RFC 6979 §2.3.4).
+    let mut h1: [u8; 48] = [0u8; 48];
+    sha2::sha384(message, &mut h1);
+    let mut h: fe = [0u64; 6];
+    field::from_bytes(&mut h, h1.split_at(0usize).1);
+    let mut e: fe = [0u64; 6];
+    fiatn::reduce_once(&mut e, &h);
+    // int2octets(d) ‖ bits2octets(h1).
+    let mut seed: [u8; 96] = [0u8; 96];
+    field::to_bytes(&mut seed[0usize..], &d);
+    field::to_bytes(&mut seed[48usize..], &e);
+    let mut k: [u8; 48] = [0u8; 48];
+    let mut v: [u8; 48] = [0u8; 48];
+    drbg(&seed, &mut k, &mut v);
+    // RFC 6979 §3.2 step h, at most four candidates, each from V = HMAC_K(V); after a failed
+    // one, K = HMAC_K(V ‖ 0x00) and V = HMAC_K(V), both under the K of that candidate, as the
+    // twin's `attempt` has it. RFC 6979 computes that V under the new K: the two differ only
+    // after a failed candidate (probability below 2^−194), which no known answer reaches.
+    for c in 0usize..4usize {
+        let mut v1: [u8; 48] = [0u8; 48];
+        sha2::hmac_sha384(&k, &v, &mut v1);
+        let mut sig: [u8; 96] = [0u8; 96];
+        if candidate(&mut sig, &d, &e, &v1) {
+            *signature = sig;
+            return true;
+        }
+        let input: [u8; 49] = retry_input(&v1);
+        let mut k2: [u8; 48] = [0u8; 48];
+        sha2::hmac_sha384(&k, &input, &mut k2);
+        let mut v2: [u8; 48] = [0u8; 48];
+        sha2::hmac_sha384(&k, &v1, &mut v2);
+        k = k2;
+        v = v2;
+    }
+    *signature = [0u8; 96];
+    false
+}

@@ -29,5 +29,6 @@ mod scalar;
 mod ecdh;
 mod der;
 mod verifying;
+mod signing;
 
 pub use ecdh::{ecdh, public_key};

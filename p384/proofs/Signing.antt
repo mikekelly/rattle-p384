@@ -1,0 +1,414 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Signing ⦃this_target : ThisTarget⦄ where
+
+-- The goals of src/signing.rt. copy_into's are der's (DerCode.antt), renamed.
+
+from Rattle.p384.crate.needs use
+    signing-copy_into-loop-i-init-goal, signing-copy_into-loop-i-preserved-goal, signing-copy_into-returns-goal,
+    signing-drbg_input-returns-goal, signing-retry_input-returns-goal,
+    signing-candidate-returns-then-not-ok-goal, signing-candidate-returns-goal,
+    signing-sign-returns-then-not-scalar_valid-goal, signing-sign-returns-then-not-scalar_valid-clause-twin-goal,
+    signing-sign-loop-c-init-goal, signing-sign-returns-then-candidate-goal, signing-sign-returns-then-candidate-clause-twin-goal,
+    signing-sign-loop-c-preserved-goal, signing-sign-returns-goal, signing-sign-returns-clause-twin-goal
+from Rattle.p384.crate.contracts use field-GX_MONT-value, field-GY_MONT-value, field-ONE_MONT-value
+from Rattle.p384.crate.proofs.Der use set-mid
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleLanguage.Target use address_space
+from native.Bool use eqb, ltb, leb
+from native.List use
+    drop, drop-eq-get_or-cons, get_or, length, length-append, length-set, length-take_of_le, replicate, set, take,
+    take-append-drop, take-length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from RattleGenerated.Prelude use ◌↔◌
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.fips180.specs.Sha2 use sha384
+from Rattle.fips180.specs.Hmac use hmac_sha384
+from Rattle.p384.specs.Field use eval, feval, neval
+from Rattle.p384.specs.Rcb use ProjPoint, feval3, proj_to_affine, rcb_window_mul
+from Rattle.p384.specs.Ecdsa use attempt_rcb, kG_rcb, sign_rcb
+from Rattle.p384.specs.Lemmas.SignTwin use sign-is-twin
+from Rattle.p384spec.specs.P384 use Gx, Gy, Point, affine, fdiv, i2os, infinity, n, os2i, valid_scalar
+from Rattle.p384spec.specs.ModN use nadd, nmul, ninv
+from Rattle.p384spec.specs.Ecdsa use drbg_d, drbg_init, first_some, raw_of, raw_signature, signature_of, x_mod_n
+
+-- The base point's words stand for (Gx, Gy, 1).
+g-base {𝓁} : feval3 (field-GX_MONT-value {𝓁}, field-GY_MONT-value {𝓁}, field-ONE_MONT-value {𝓁}) ≡ (Gx, Gy, 1)
+g-base = refl
+
+-- ---- The buffers: what the copies and the stores of to_bytes leave.
+
+-- V ‖ sep ‖ seed: seed copied at 49 into 145 octets of sep, then V at 0.
+input-stores : (W1 W2 P0 N0 P1 N1 v seed : List ℕ) (sep : ℕ) → length v ≡ 48 → length seed ≡ 96
+    → P0 ≡ drop 0 (replicate 145 sep) → W1 ≡ take 0 (replicate 145 sep) ++ N0
+    → N0 ≡ take 49 P0 ++ seed ++ drop (49 + length seed) P0
+    → P1 ≡ drop 0 W1 → W2 ≡ take 0 W1 ++ N1 → N1 ≡ take 0 P1 ++ v ++ drop (0 + length v) P1
+    → W2 ≡ v ++ (sep ∷ seed)
+unfolding replicate
+input-stores W1 W2 P0 N0 P1 N1 v seed sep lv ls p0 w1 n0 p1 w2 n1 =
+    rw (w2, n1, lv, p1, w1, n0, ls, p0) (ap (λ t. v ++ (sep ∷ t)) (append-nil seed))
+
+-- V ‖ 0x00: V copied at 0 into 49 zeros.
+retry-stores : (W1 P0 N0 v : List ℕ) → length v ≡ 48
+    → P0 ≡ drop 0 (replicate 49 0) → W1 ≡ take 0 (replicate 49 0) ++ N0
+    → N0 ≡ take 0 P0 ++ v ++ drop (0 + length v) P0
+    → W1 ≡ v ++ [ 0 ]
+unfolding replicate
+retry-stores W1 P0 N0 v lv p0 w1 n0 = rw (w1, n0, lv, p0) refl
+
+-- Two numbers as 48 octets each into 96 zeros: at 0, then at 48.
+two-stores : (W1 W2 P0 N0 P1 N1 : List ℕ) (x y : ℕ)
+    → P0 ≡ drop 0 (replicate 96 0) → W1 ≡ take 0 (replicate 96 0) ++ N0 → N0 ≡ i2os 48 x ++ drop 48 P0
+    → P1 ≡ drop 48 W1 → W2 ≡ take 48 W1 ++ N1 → N1 ≡ i2os 48 y ++ drop 48 P1
+    → W2 ≡ i2os 48 x ++ i2os 48 y
+unfolding replicate
+two-stores W1 W2 P0 N0 P1 N1 x y p0 w1 n0 p1 w2 n1 = rw (w2, n1, p1, w1, n0, p0) refl
+
+-- ---- candidate: signature_of, case by case.
+
+-- For a valid k, the test is that of r and s.
+sig-at : (d e k : ℕ) (R : Point) → valid_scalar k ≡ true
+    → signature_of d e k R
+      ≡ cond (not (eqb (x_mod_n R) 0) && not (eqb (nmul (ninv k) (nadd e (nmul (x_mod_n R) d))) 0))
+          (some (x_mod_n R, nmul (ninv k) (nadd e (nmul (x_mod_n R) d)))) none
+sig-at d e k R h =
+    ap (λ b. cond (b && not (eqb (x_mod_n R) 0) && not (eqb (nmul (ninv k) (nadd e (nmul (x_mod_n R) d))) 0))
+          (some (x_mod_n R, nmul (ninv k) (nadd e (nmul (x_mod_n R) d)))) none) h
+
+-- Two numbers that are 0 together have the same test.
+eqb-iff : (a r : ℕ) → ((a ≡ 0) ↔ (r ≡ 0)) → eqb a 0 ≡ eqb r 0
+eqb-iff a r h =
+    let cases : (r ≡ 0) ⊎ (0 < r) = omega in
+    elim cases [
+      inl z ↦
+        let az : a ≡ 0 = h.1 z in
+        rw (az, z) refl
+    | inr nz ↦
+        let rn : r ≢ 0 = λ q. omega (q, nz) in
+        let an : a ≢ 0 = λ q. rn (h.0 q) in
+        let c1 : eqb a 0 ≡ false = grind in
+        let c2 : eqb r 0 ≡ false = grind in
+        c1 ∙ sym c2
+    ]
+
+-- What candidate's answer says, from its contract.
+cand-false : (o : Option (ℕ × ℕ)) (res : Bool) (sig : List ℕ)
+    → elim o [ none ↦ res ≡ false | some rs ↦ (res ≡ true) × (sig ≡ raw_signature rs.0 rs.1) ]
+    → res ≡ false → o ≡ none
+cand-false none res sig h hr = refl
+cand-false (some rs) res sig h hr = absurd (grind (h.0, hr))
+
+cand-true : (o : Option (ℕ × ℕ)) (res : Bool) (sig : List ℕ)
+    → elim o [ none ↦ res ≡ false | some rs ↦ (res ≡ true) × (sig ≡ raw_signature rs.0 rs.1) ]
+    → res ≡ true → raw_of o ≡ some sig
+cand-true none res sig h hr = absurd (grind (h, hr))
+cand-true (some rs) res sig h hr = ap some (sym h.1)
+
+-- ---- sign: the attempts.
+
+-- e only counts modulo n.
+nadd-mod : (e x : ℕ) → nadd (e % n) x ≡ nadd e x
+nadd-mod e x = omega
+
+sig-mod : (d e k : ℕ) (R : Point) → signature_of d (e % n) k R ≡ signature_of d e k R
+sig-mod d e k R =
+    ap (λ t. cond (valid_scalar k && not (eqb (x_mod_n R) 0) && not (eqb (nmul (ninv k) t) 0))
+          (some (x_mod_n R, nmul (ninv k) t)) none) (nadd-mod e (nmul (x_mod_n R) d))
+
+-- A candidate that fails passes to the next attempt.
+attempt-miss : (c d e : ℕ) (K V : List ℕ)
+    → signature_of d e (os2i (hmac_sha384 K V)) (kG_rcb (os2i (hmac_sha384 K V))) ≡ none
+    → attempt_rcb (suc c) d e K V ≡ attempt_rcb c d e (hmac_sha384 K (hmac_sha384 K V ++ [ 0 ])) (hmac_sha384 K (hmac_sha384 K V))
+attempt-miss c d e K V h =
+    ap (λ o. first_some o (attempt_rcb c d e (hmac_sha384 K (hmac_sha384 K V ++ [ 0 ])) (hmac_sha384 K (hmac_sha384 K V)))) h
+
+sign-unfold : (s M : List ℕ)
+    → sign_rcb s M ≡ cond (valid_scalar (os2i s)) (raw_of (attempt_rcb 4 (os2i s) (os2i (sha384 M)) (drbg_init (os2i s) (sha384 M)).0 (drbg_init (os2i s) (sha384 M)).1)) none
+unfolding sign_rcb
+sign-unfold s M = refl
+
+sign-invalid : (s M : List ℕ) → valid_scalar (os2i s) ≡ false → sign_rcb s M ≡ none
+sign-invalid s M h =
+    sign-unfold s M
+    ∙ ap (λ b. cond b (raw_of (attempt_rcb 4 (os2i s) (os2i (sha384 M)) (drbg_init (os2i s) (sha384 M)).0 (drbg_init (os2i s) (sha384 M)).1)) none) h
+
+-- Before the first candidate: the answer is that of the four attempts from the DRBG's state.
+sign-start : (s M h1 seed K V : List ℕ) (D E : ℕ) → D ≡ os2i s → valid_scalar D ≡ true → h1 ≡ sha384 M
+    → E ≡ os2i h1 % n → seed ≡ i2os 48 D ++ i2os 48 E → (K, V) ≡ drbg_d seed
+    → sign_rcb s M ≡ raw_of (attempt_rcb 4 D (os2i h1) K V)
+sign-start s M h1 seed K V D E hd hv hh he hs hkv =
+    let di : drbg_init D h1 ≡ (K, V) = ap drbg_d (sym (hs ∙ ap (λ x. i2os 48 D ++ i2os 48 x) he)) ∙ sym hkv in
+    sign-unfold s M
+    ∙ ap (λ x. cond (valid_scalar x) (raw_of (attempt_rcb 4 x (os2i (sha384 M)) (drbg_init x (sha384 M)).0 (drbg_init x (sha384 M)).1)) none) (sym hd)
+    ∙ ap (λ m. cond (valid_scalar D) (raw_of (attempt_rcb 4 D (os2i m) (drbg_init D m).0 (drbg_init D m).1)) none) (sym hh)
+    ∙ ap (λ b. cond b (raw_of (attempt_rcb 4 D (os2i h1) (drbg_init D h1).0 (drbg_init D h1).1)) none) hv
+    ∙ ap (λ kv. raw_of (attempt_rcb 4 D (os2i h1) kv.0 kv.1)) di
+
+-- What two answers that agree on true say (as in Ecdh.antt).
+iff-false : (b c : Bool) → ((b ≡ true) ↔ (c ≡ true)) → b ≡ false → c ≡ false
+iff-false b true h hb = absurd (grind (h.1 refl, hb))
+iff-false b false h hb = refl
+
+valid-lt : (x : ℕ) → valid_scalar x ≡ true → x < n
+valid-lt x h = grind h
+
+-- A wrong answer to raw_of is none; a right one passes through first_some.
+first-raw : (o X : Option (ℕ × ℕ)) (sig : List ℕ) → raw_of o ≡ some sig → raw_of (first_some o X) ≡ some sig
+first-raw none X sig h = absurd (cc h)
+first-raw (some a) X sig h = h
+
+-- r and s as the twin's, from the code's values, for R = (x, y).
+sig-affine2 : (d e k x y r s : ℕ) → valid_scalar k ≡ true → r ≡ x % n → s ≡ nmul (ninv k) (nadd e (nmul r d))
+    → signature_of d e k (affine x y) ≡ cond (not (eqb r 0) && not (eqb s 0)) (some (r, s)) none
+sig-affine2 d e k x y r s h hr hs =
+    sig-at d e k (affine x y) h
+    ∙ ap₂ (λ (a b : ℕ). cond (not (eqb a 0) && not (eqb b 0)) (some (a, b)) none) (sym hr)
+        (ap (λ t. nmul (ninv k) (nadd e (nmul t d))) (sym hr) ∙ sym hs)
+
+-- ---- copy_into: each step sets the next element after the octets already copied.
+
+pub signing-copy_into-loop-i-init {𝓁} : signing-copy_into-loop-i-init-goal {𝓁}
+signing-copy_into-loop-i-init known =
+    let d = known.args.dst.old in
+    let at = known.args.at in
+    let z : at + 0 ≡ at = omega in
+    let e : take at d ++ take 0 known.args.src.now ++ drop (at + 0) d ≡ d =
+        ap (λ t. t ++ drop (at + 0) d) (append-nil (take at d))
+        ∙ ap (λ k. take at d ++ drop k d) z ∙ take-append-drop at d in
+    (refl, sym e)
+
+pub signing-copy_into-loop-i-preserved {𝓁} : signing-copy_into-loop-i-preserved-goal {𝓁}
+signing-copy_into-loop-i-preserved known =
+    let d = known.args.dst.old in
+    let at = known.args.at in
+    let src = known.args.src.now in
+    let i = known.loop-i.i in
+    let v = known.element-src.value in
+    let inv = known.loop-i.invariant in
+    let li : i < length src = omega only (known.loop-i-test.is, known.len.ensures.value) in
+    let ld : at + i < length d = omega only (li, known.requires) in
+    let wa : (i + 1) % address_space known.target ≡ i + 1 =
+        rw known.wide_words.address_space (omega only (ld, known.ranges.dst-length, known.wide_words.address_space)) in
+    let A = take at d in
+    let B = take i src in
+    let T = drop (suc (at + i)) d in
+    let c = get_or d (at + i) 0 in
+    let dc : drop (at + i) d ≡ c ∷ T = drop-eq-get_or-cons d (at + i) 0 ld in
+    let lA : length A ≡ at = length-take_of_le at d (omega only (ld)) in
+    let lB : length B ≡ i = length-take_of_le i src (omega only (li)) in
+    let lAB : length (A ++ B) ≡ at + i = length-append A B ∙ omega only (lA, lB) in
+    let cur : known.loop-i.dst ≡ (A ++ B) ++ c ∷ T = inv.1 ∙ ap (λ t. (A ++ B) ++ t) dc in
+    let tn : take (i + 1) src ≡ B ++ [ v ] = take_next src i known.element-src.is in
+    let sn : suc (at + i) ≡ at + (i + 1) = omega in
+    let set1 : set known.loop-i.dst (at + i) v ≡ (A ++ B) ++ v ∷ T =
+        ap (λ l. set l (at + i) v) cur ∙ ap (λ k. set ((A ++ B) ++ c ∷ T) k v) (sym lAB) ∙ set-mid (A ++ B) c v T in
+    let re : (A ++ B) ++ v ∷ T ≡ (A ++ take (i + 1) src) ++ drop (at + (i + 1)) d =
+        append_assoc A B (v ∷ T)
+        ∙ ap (λ t. A ++ t) (sym (append_assoc B [ v ] T))
+        ∙ sym (append_assoc A (B ++ [ v ]) T)
+        ∙ ap (λ t. (A ++ t) ++ T) (sym tn)
+        ∙ ap (λ k. (A ++ take (i + 1) src) ++ drop k d) sn in
+    let len : length (set known.loop-i.dst (at + i) v) ≡ length d = length-set known.loop-i.dst (at + i) v ∙ inv.0 in
+    rw wa (len, set1 ∙ re)
+
+pub signing-copy_into-returns {𝓁} : signing-copy_into-returns-goal {𝓁}
+signing-copy_into-returns known =
+    let src = known.args.src.now in
+    let n : known.loop-i.i ≡ length src = omega only (known.loop-i-test.is, known.loop-i.is-between, known.len.ensures.value) in
+    known.end-dst ∙ known.loop-i.invariant.1
+      ∙ ap (λ k. (take known.args.at known.args.dst.old ++ take k src) ++ drop (known.args.at + k) known.args.dst.old) n
+      ∙ ap (λ t. (take known.args.at known.args.dst.old ++ t) ++ drop (known.args.at + length src) known.args.dst.old) (take-length src)
+
+-- ---- drbg_input and retry_input
+
+pub signing-drbg_input-returns {𝓁} : signing-drbg_input-returns-goal {𝓁}
+signing-drbg_input-returns known =
+    input-stores known.borrow-index.new known.borrow-index-2.new known.index.result.old known.index.result.new
+      known.index-2.result.old known.index-2.result.new known.args.v.now known.args.seed.now known.args.sep
+      known.ranges.v-length known.ranges.seed-length
+      known.index.ensures.value.0 known.index.ensures.value.1 (known.end-value ∙ known.copy_into.ensures.value)
+      known.index-2.ensures.value.0 known.index-2.ensures.value.1 (known.end-value-2 ∙ known.copy_into-2.ensures.value)
+
+pub signing-retry_input-returns {𝓁} : signing-retry_input-returns-goal {𝓁}
+signing-retry_input-returns known =
+    retry-stores known.borrow-index.new known.index.result.old known.index.result.new known.args.v.now
+      known.ranges.v-length known.index.ensures.value.0 known.index.ensures.value.1
+      (known.end-value ∙ known.copy_into.ensures.value)
+
+-- ---- candidate: the last two ways out, after r and s are computed.
+
+pub signing-candidate-returns-then-not-ok {𝓁} : signing-candidate-returns-then-not-ok-goal {𝓁}
+signing-candidate-returns-then-not-ok known =
+    let K = os2i known.args.v.now in
+    let D = eval known.args.d.now in
+    let E = eval known.args.e.now in
+    let kv : eval known.borrow-from_bytes.new ≡ K = known.from_bytes.ensures.value ∙ ap os2i known.split_at.ensures.rest in
+    let hv : valid_scalar K ≡ true = rw kv at (known.scalar_valid.ensures.value.0 known.if-not-scalar_valid.is) in
+    let R = known.borrow-scalar_mul.new in
+    let hw : rcb_window_mul K (Gx, Gy, 1) ≡ (feval R.0, feval R.1, feval R.2) =
+        sym (known.scalar_mul.ensures.value ∙ ap₂ rcb_window_mul kv (g-base {𝓁})) in
+    let hz : feval R.2 ≢ 0 = λ z. absurd (grind (known.to_affine.ensures.infinity.1 z, known.if-not-to_affine.is)) in
+    let zc : eqb (feval R.2) 0 ≡ false = grind in
+    let kg : kG_rcb K ≡ affine (fdiv (feval R.0) (feval R.2)) (fdiv (feval R.1) (feval R.2)) =
+        ap proj_to_affine hw ∙ ap (λ c. cond c infinity (affine (fdiv (feval R.0) (feval R.2)) (fdiv (feval R.1) (feval R.2)))) zc in
+    let xv = known.to_affine.ensures.x_value known.if-not-to_affine.is in
+    let rv : eval known.borrow-reduce_once.new ≡ fdiv (feval R.0) (feval R.2) % n =
+        known.reduce_once.ensures.value ∙ ap (λ t. t % n) xv in
+    let sv : eval known.borrow-from_montgomery.new ≡ nmul (ninv K) (nadd E (nmul (eval known.borrow-reduce_once.new) D)) =
+        known.from_montgomery.ensures.value ∙ known.mul-2.ensures.value
+        ∙ ap₂ nmul (known.invert.ensures.value ∙ ap ninv (known.to_montgomery.ensures.value ∙ kv))
+            (known.add.ensures.value ∙ ap₂ nadd known.to_montgomery-4.ensures.value
+              (known.mul.ensures.value ∙ ap₂ nmul known.to_montgomery-2.ensures.value known.to_montgomery-3.ensures.value)) in
+    let bt : (not (eqb (eval known.borrow-reduce_once.new) 0) && not (eqb (eval known.borrow-from_montgomery.new) 0)) ≡ known.ok.result =
+        sym (ap₂ (λ (a b : Bool). not a && not b) (eqb-iff _ _ known.nonzero.ensures.value) (eqb-iff _ _ known.nonzero-2.ensures.value))
+        ∙ sym known.ok.is in
+    let so : signature_of D E K (kG_rcb K) ≡ none =
+        ap (signature_of D E K) kg
+        ∙ sig-affine2 D E K (fdiv (feval R.0) (feval R.2)) (fdiv (feval R.1) (feval R.2))
+            (eval known.borrow-reduce_once.new) (eval known.borrow-from_montgomery.new) hv rv sv
+        ∙ ap (λ b. cond b (some (eval known.borrow-reduce_once.new, eval known.borrow-from_montgomery.new)) none) (bt ∙ known.if-not-ok.is) in
+    rw so refl
+
+pub signing-candidate-returns {𝓁} : signing-candidate-returns-goal {𝓁}
+signing-candidate-returns known =
+    let K = os2i known.args.v.now in
+    let D = eval known.args.d.now in
+    let E = eval known.args.e.now in
+    let kv : eval known.borrow-from_bytes.new ≡ K = known.from_bytes.ensures.value ∙ ap os2i known.split_at.ensures.rest in
+    let hv : valid_scalar K ≡ true = rw kv at (known.scalar_valid.ensures.value.0 known.if-not-scalar_valid.is) in
+    let R = known.borrow-scalar_mul.new in
+    let hw : rcb_window_mul K (Gx, Gy, 1) ≡ (feval R.0, feval R.1, feval R.2) =
+        sym (known.scalar_mul.ensures.value ∙ ap₂ rcb_window_mul kv (g-base {𝓁})) in
+    let hz : feval R.2 ≢ 0 = λ z. absurd (grind (known.to_affine.ensures.infinity.1 z, known.if-not-to_affine.is)) in
+    let zc : eqb (feval R.2) 0 ≡ false = grind in
+    let kg : kG_rcb K ≡ affine (fdiv (feval R.0) (feval R.2)) (fdiv (feval R.1) (feval R.2)) =
+        ap proj_to_affine hw ∙ ap (λ c. cond c infinity (affine (fdiv (feval R.0) (feval R.2)) (fdiv (feval R.1) (feval R.2)))) zc in
+    let xv = known.to_affine.ensures.x_value known.if-not-to_affine.is in
+    let rv : eval known.borrow-reduce_once.new ≡ fdiv (feval R.0) (feval R.2) % n =
+        known.reduce_once.ensures.value ∙ ap (λ t. t % n) xv in
+    let sv : eval known.borrow-from_montgomery.new ≡ nmul (ninv K) (nadd E (nmul (eval known.borrow-reduce_once.new) D)) =
+        known.from_montgomery.ensures.value ∙ known.mul-2.ensures.value
+        ∙ ap₂ nmul (known.invert.ensures.value ∙ ap ninv (known.to_montgomery.ensures.value ∙ kv))
+            (known.add.ensures.value ∙ ap₂ nadd known.to_montgomery-4.ensures.value
+              (known.mul.ensures.value ∙ ap₂ nmul known.to_montgomery-2.ensures.value known.to_montgomery-3.ensures.value)) in
+    let bt : (not (eqb (eval known.borrow-reduce_once.new) 0) && not (eqb (eval known.borrow-from_montgomery.new) 0)) ≡ known.ok.result =
+        sym (ap₂ (λ (a b : Bool). not a && not b) (eqb-iff _ _ known.nonzero.ensures.value) (eqb-iff _ _ known.nonzero-2.ensures.value))
+        ∙ sym known.ok.is in
+    let so : signature_of D E K (kG_rcb K) ≡ some (eval known.borrow-reduce_once.new, eval known.borrow-from_montgomery.new) =
+        ap (signature_of D E K) kg
+        ∙ sig-affine2 D E K (fdiv (feval R.0) (feval R.2)) (fdiv (feval R.1) (feval R.2))
+            (eval known.borrow-reduce_once.new) (eval known.borrow-from_montgomery.new) hv rv sv
+        ∙ ap (λ b. cond b (some (eval known.borrow-reduce_once.new, eval known.borrow-from_montgomery.new)) none) (bt ∙ known.if-not-ok.is) in
+    let out = two-stores known.borrow-index.new known.borrow-index-2.new known.index.result.old known.index.result.new
+      known.index-2.result.old known.index-2.result.new _ _
+      known.index.ensures.value.0 known.index.ensures.value.1 (known.end-value ∙ known.to_bytes.ensures.value)
+      known.index-2.ensures.value.0 known.index-2.ensures.value.1 (known.end-value-2 ∙ known.to_bytes-2.ensures.value) in
+    rw so (refl, known.end-sig ∙ out)
+
+-- ---- sign
+
+pub signing-sign-returns-then-not-scalar_valid {𝓁} : signing-sign-returns-then-not-scalar_valid-goal {𝓁}
+signing-sign-returns-then-not-scalar_valid known =
+    let d : eval known.borrow-from_bytes.new ≡ os2i known.args.secret.now = known.from_bytes.ensures.value ∙ ap os2i known.split_at.ensures.rest in
+    let v : valid_scalar (os2i known.args.secret.now) ≡ false =
+        rw d at (iff-false _ _ known.scalar_valid.ensures.value known.if-not-scalar_valid.is) in
+    rw (sign-invalid _ known.args.message.now v) (refl, known.end-signature)
+
+pub signing-sign-loop-c-init {𝓁} : signing-sign-loop-c-init-goal {𝓁}
+signing-sign-loop-c-init known =
+    let s = known.args.secret.now in
+    let M = known.args.message.now in
+    let h1 = known.borrow-sha384.new in
+    let d : eval known.borrow-from_bytes.new ≡ os2i s = known.from_bytes.ensures.value ∙ ap os2i known.split_at.ensures.rest in
+    let vd : valid_scalar (eval known.borrow-from_bytes.new) ≡ true = known.scalar_valid.ensures.value.0 known.if-not-scalar_valid.is in
+    let he : eval known.borrow-reduce_once.new ≡ os2i h1 % n =
+        known.reduce_once.ensures.value ∙ ap (λ t. t % n) (known.from_bytes-2.ensures.value ∙ ap os2i known.split_at-2.ensures.rest) in
+    let hs = two-stores known.borrow-index.new known.borrow-index-2.new known.index.result.old known.index.result.new
+      known.index-2.result.old known.index-2.result.new _ _
+      known.index.ensures.value.0 known.index.ensures.value.1 (known.end-value ∙ known.to_bytes.ensures.value)
+      known.index-2.ensures.value.0 known.index-2.ensures.value.1 (known.end-value-2 ∙ known.to_bytes-2.ensures.value) in
+    let st = sign-start s M h1 known.borrow-index-2.new known.borrow-drbg.new known.borrow-drbg-2.new _ _
+      d vd known.sha384.ensures.value he hs known.drbg.ensures.value in
+    (omega, valid-lt _ vd, known.reduce_once.ensures.range, he, st)
+
+pub signing-sign-returns-then-candidate {𝓁} : signing-sign-returns-then-candidate-goal {𝓁}
+signing-sign-returns-then-candidate known =
+    let inv = known.loop-c.invariant in
+    let c = known.loop-c.c in
+    let K = known.loop-c.k in
+    let V = known.loop-c.v in
+    let D = eval known.borrow-from_bytes.new in
+    let H = os2i known.borrow-sha384.new in
+    let V1 = known.borrow-hmac_sha384.new in
+    let sub : 4 - c ≡ suc (3 - c) = omega only (known.loop-c-test.is) in
+    let hv1 : V1 ≡ hmac_sha384 K V = known.hmac_sha384.ensures.value in
+    let so-eq : signature_of D (eval known.borrow-reduce_once.new) (os2i V1) (kG_rcb (os2i V1))
+        ≡ signature_of D H (os2i (hmac_sha384 K V)) (kG_rcb (os2i (hmac_sha384 K V))) =
+        ap (λ x. signature_of D x (os2i V1) (kG_rcb (os2i V1))) inv.3 ∙ sig-mod D H (os2i V1) (kG_rcb (os2i V1))
+        ∙ ap (λ w. signature_of D H (os2i w) (kG_rcb (os2i w))) hv1 in
+    let ct = cand-true _ _ _ known.candidate.ensures.value known.if-candidate.is in
+    let h' : raw_of (signature_of D H (os2i (hmac_sha384 K V)) (kG_rcb (os2i (hmac_sha384 K V)))) ≡ some known.borrow-candidate.new =
+        ap raw_of (sym so-eq) ∙ ct in
+    let hit : raw_of (attempt_rcb (suc (3 - c)) D H K V) ≡ some known.borrow-candidate.new = first-raw _ _ _ h' in
+    let total : sign_rcb known.args.secret.now known.args.message.now ≡ some known.borrow-candidate.new =
+        inv.4 ∙ ap (λ m. raw_of (attempt_rcb m D H K V)) sub ∙ hit in
+    rw total (refl, known.end-signature)
+
+pub signing-sign-loop-c-preserved {𝓁} : signing-sign-loop-c-preserved-goal {𝓁}
+signing-sign-loop-c-preserved known =
+    let inv = known.loop-c.invariant in
+    let c = known.loop-c.c in
+    let K = known.loop-c.k in
+    let V = known.loop-c.v in
+    let D = eval known.borrow-from_bytes.new in
+    let H = os2i known.borrow-sha384.new in
+    let V1 = known.borrow-hmac_sha384.new in
+    let lt : c < 4 = known.loop-c-test.is in
+    let wa : (c + 1) % address_space known.target ≡ c + 1 =
+        rw known.wide_words.address_space (omega only (lt)) in
+    let sub : 4 - c ≡ suc (3 - c) = omega only (lt) in
+    let sub2 : 3 - c ≡ 4 - (c + 1) = omega only (lt) in
+    let hv1 : V1 ≡ hmac_sha384 K V = known.hmac_sha384.ensures.value in
+    let so-eq : signature_of D (eval known.borrow-reduce_once.new) (os2i V1) (kG_rcb (os2i V1))
+        ≡ signature_of D H (os2i (hmac_sha384 K V)) (kG_rcb (os2i (hmac_sha384 K V))) =
+        ap (λ x. signature_of D x (os2i V1) (kG_rcb (os2i V1))) inv.3 ∙ sig-mod D H (os2i V1) (kG_rcb (os2i V1))
+        ∙ ap (λ w. signature_of D H (os2i w) (kG_rcb (os2i w))) hv1 in
+    let cf = cand-false _ _ _ known.candidate.ensures.value known.if-candidate.is in
+    let miss = attempt-miss (3 - c) D H K V (sym so-eq ∙ cf) in
+    let k2 : known.borrow-hmac_sha384-2.new ≡ hmac_sha384 K (hmac_sha384 K V ++ [ 0 ]) =
+        known.hmac_sha384-2.ensures.value ∙ ap (hmac_sha384 K) (known.retry_input-input.ensures.value ∙ ap (λ w. w ++ [ 0 ]) hv1) in
+    let v2 : known.borrow-hmac_sha384-3.new ≡ hmac_sha384 K (hmac_sha384 K V) =
+        known.hmac_sha384-3.ensures.value ∙ ap (hmac_sha384 K) hv1 in
+    let main : sign_rcb known.args.secret.now known.args.message.now
+        ≡ raw_of (attempt_rcb (4 - (c + 1)) D H known.borrow-hmac_sha384-2.new known.borrow-hmac_sha384-3.new) =
+        inv.4 ∙ ap (λ m. raw_of (attempt_rcb m D H K V)) sub ∙ ap raw_of miss
+        ∙ ap (λ m. raw_of (attempt_rcb m D H (hmac_sha384 K (hmac_sha384 K V ++ [ 0 ])) (hmac_sha384 K (hmac_sha384 K V)))) sub2
+        ∙ ap₂ (λ (a b : List ℕ). raw_of (attempt_rcb (4 - (c + 1)) D H a b)) (sym k2) (sym v2) in
+    let le : c + 1 ≤ 4 = omega only (lt) in
+    rw wa (le, inv.1, inv.2, inv.3, main)
+
+pub signing-sign-returns {𝓁} : signing-sign-returns-goal {𝓁}
+signing-sign-returns known =
+    let inv = known.loop-c.invariant in
+    let c = known.loop-c.c in
+    let z : 4 - c ≡ 0 = omega only (known.loop-c-test.is, known.loop-c.is-between) in
+    let total : sign_rcb known.args.secret.now known.args.message.now ≡ none =
+        inv.4 ∙ ap (λ m. raw_of (attempt_rcb m (eval known.borrow-from_bytes.new) (os2i known.borrow-sha384.new) known.loop-c.k known.loop-c.v)) z in
+    rw total (refl, known.end-signature)
+
+-- The same, of the twin's sign, given the RCB laws (lemmas/SignTwin.antt).
+
+pub signing-sign-returns-then-not-scalar_valid-clause-twin {𝓁} : signing-sign-returns-then-not-scalar_valid-clause-twin-goal {𝓁}
+signing-sign-returns-then-not-scalar_valid-clause-twin known =
+    λ L. rw (sym (sign-is-twin L known.args.secret.now known.args.message.now)) (signing-sign-returns-then-not-scalar_valid known)
+
+pub signing-sign-returns-then-candidate-clause-twin {𝓁} : signing-sign-returns-then-candidate-clause-twin-goal {𝓁}
+signing-sign-returns-then-candidate-clause-twin known =
+    λ L. rw (sym (sign-is-twin L known.args.secret.now known.args.message.now)) (signing-sign-returns-then-candidate known)
+
+pub signing-sign-returns-clause-twin {𝓁} : signing-sign-returns-clause-twin-goal {𝓁}
+signing-sign-returns-clause-twin known =
+    λ L. rw (sym (sign-is-twin L known.args.secret.now known.args.message.now)) (signing-sign-returns known)
