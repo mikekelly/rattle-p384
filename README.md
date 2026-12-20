@@ -85,12 +85,16 @@ component. A signing key's public key is `public_key`'s, above.
 `verify` checks r ‖ s against M and the public key 04 ‖ x ‖ y (FIPS 186-5 §6.4.2): the key is
 validated as `ecdh` validates a peer's, r and s must be in [1, n − 1], and R = u1 G + u2 Q must
 not be the point at infinity and have x mod n = r. `verify_der` takes the signature in DER and
-accepts only DER: the decoding is the inverse of `signature_to_der`'s encoding, so every other
-BER form (long or indefinite lengths, leading zeros, negative INTEGERs, trailing octets) is
-rejected. ECDSA's signatures are malleable, as the standard has them: if (r, s) is valid, so
+accepts only DER: the decoding is the inverse of `signature_to_der`'s encoding, so the
+non-DER BER encodings (long-form or indefinite lengths) are rejected, and so is what is not an
+encoding of two nonnegative INTEGERs at all (redundant leading octets, negative INTEGERs,
+trailing octets). ECDSA's signatures are malleable, as the standard has them: if (r, s) is valid, so
 is (r, n − s), and `verify` accepts both. `public_key_valid` is the key check alone (SP 800-186
 D.1.1.1); the composite layer handles the ECPrivateKey and SubjectPublicKeyInfo wrappings
 itself and passes raw keys. This library claims nothing about the composite construction.
+RFC 10073 §9.3 forbids key reuse: generate a fresh P-384 key for each composite key, and do
+not use a composite's ECDSA component key on its own, nor an existing ECDSA key as a
+component.
 
 Their contracts, as built (`p384/src/ecdsa.rt`):
 
@@ -205,11 +209,11 @@ That is evidence, not proof.
 | Arithmetic modulo n: fiat's `p384_scalar_64.rs` `mul`, `square`, `add` and `sub`, ported as the field's are, take words below n to words below n and compute the twin's `nmul`, `nadd` and `nsub` on the integers that Montgomery-domain words stand for; `to_montgomery`, `from_montgomery`, `reduce_once` (x mod n for any 384-bit x) and `invert` (the twin's `ninv`, k^(n − 2), by square-and-multiply over the bits of the constant n − 2) are proved too | **Proved** | `p384/src/fiatn.rt`, `p384/proofs/FiatN.antt`, `MontN.antt`, `p384spec/lemmas/PowN.antt` |
 | All of `p384` is `#[total]`: no panic, every index in bounds, every loop terminates, no arithmetic overflows (fiat's additions of top words included). Every precondition, words below p and points in range, is a `requires`, proved at every call | **Proved** | `p384/src/`, `p384/proofs/` |
 | The twin gives the published answers: all 25 CAVP P-384 vectors (public key and shared secret), all 790 Wycheproof tests of the raw-point file, G on the curve, nG = O and (n − 1)G = −G. The code's specification gives the same answers on the same 815 inputs, and the same nG and (n − 1)G. On 14 given inputs it gives what `RcbLaws` asks, coordinates below p standing for the twin's sum (nG as (0 : Y : 0) with Y ≠ 0, G + (−G), the point at infinity and points scaled by constants, and the doubling and self-addition of three points, among them one with x = 0 and one with y = 1); and on those three points its doubling and its addition of the point to itself give the same affine point | **Proved**, by `refl`: AnTT's kernel runs the twin, in `bazel build //p384spec/kats //p384/kats` | `p384spec/kats/`, `p384/kats/` |
-| The ECDSA twin gives RFC 6979 A.2.6's answers for P-384 with SHA-384: the public key, and for "sample" and "test" each HMAC of the DRBG, k, R = kG, the signature, its verification as r ‖ s and in DER, and a wrong message rejected (31 theorems); its DER encoding and strict decoding give 21 chosen answers, BER's forms rejected. The code's specification gives the same 29 answers about ECDSA | **Proved**, by `refl`, each signature in pieces under the kernel's default step limit, put together with `ap` | `p384spec/kats/specs/Ecdsa.antt`, `Der.antt`, `p384/kats/specs/Ecdsa.antt` |
+| The ECDSA twin gives RFC 6979 A.2.6's answers for P-384 with SHA-384: the public key, and for "sample" and "test" each HMAC of the DRBG, k, R = kG, the signature, its verification as r ‖ s and in DER, and a wrong message rejected (31 theorems); `bits2octets` at n − 1, n and n + 1 (3); a retry of RFC 6979 step h.3, on fixed K and V with e chosen so that the first candidate fails, its expected values computed by an independent transcription of the step (8); its DER encoding and strict decoding give 21 chosen answers, non-DER BER encodings rejected. The code's specification gives the same answers to the RFC 6979 statements and the retry (37 theorems) | **Proved**, by `refl`, each signature in pieces under the kernel's default step limit, put together with `ap` | `p384spec/kats/specs/Ecdsa.antt`, `Der.antt`, `p384/kats/specs/Ecdsa.antt` |
 | The twin says what SP 800-186, SP 800-56A, SEC 1, RFC 9846, FIPS 186-5, RFC 6979 and RFC 3279 say | **Reviewed** line by line | [docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md) |
 | The test driver, linked with `p384`, is a whole program whose MIR has no undefined behavior for any input, and whose executable refines that MIR, up to the aborts for lack of a resource that the backend theorem allows | **Proved**: the driver's verdict | `cli/` |
 | The driver parses requests, prints answers in hex, exits 2 at a malformed request and 1 at input that is not UTF-8, and prints `invalid` when a function returns false (and not the zeros, which only the proof covers) | **Tested only** | `tests/` |
-| The code runs in constant time | **Not claimed.** The port keeps its sources' branch-free shape on secret data, and the machine code of the scalar multiplication and field operations was read ([docs/PORTING.md](docs/PORTING.md#constant-time)); Rattle makes no claim about timing | [docs/PORTING.md](docs/PORTING.md#constant-time) |
+| The code runs in constant time | **Not claimed.** The port keeps its sources' branch-free shape on secret data, and the machine code of the scalar multiplication and field operations was read in the driver as built before ECDSA (fb8bf19); the ECDSA code's has not been ([docs/PORTING.md](docs/PORTING.md#constant-time)); Rattle makes no claim about timing | [docs/PORTING.md](docs/PORTING.md#constant-time) |
 
 `public_key` returns false exactly when d is not in [1, n − 1] or dG is the point at infinity;
 the second never happens, since G has prime order n, but that is not proved, so the contract
@@ -269,27 +273,34 @@ ECDSA:
 - `tests/ecdsa_acvp.py`: NIST ACVP's DetECDSA-SigGen-FIPS186-5 for P-384 with SHA2-384 (11
   signatures, r and s exact, and each group's public key), ECDSA-SigVer-1.0 (7: 1 passed, 6
   failed; FIPS 186-5's SigVer set has no SHA2-384), ECDSA-KeyVer-FIPS186-5 (3) and
-  ECDSA-KeyGen-FIPS186-5 (6, the public key of each d). 38 checks.
+  ECDSA-KeyGen-FIPS186-5 (6, the public key of each d). Test groups that use SP 800-106's
+  randomized hashing (`conformance: SP800-106`) are excluded; the counts are of ordinary
+  hashing. 38 checks.
+- `tests/composite.py`: the ECDSA P-384 components of RFC 10073 Appendix E's vectors for
+  MLDSA65- and MLDSA87-ECDSA-P384-SHA512 (quoted with attribution, not vendored): each public
+  key is `public` of its d and passes `checkkey`; each of the four signatures, over M′ of 130
+  octets (empty context) and 201 (the vector's context), verifies in DER and as r ‖ s and is
+  rejected over the other M′; and the driver's own signature of each M′ verifies. 24 checks.
 - `tests/ecdsa_openssl.py`: interoperability with OpenSSL 3.5.5 through pyca/cryptography 46,
-  on seeded random keys and messages of 0 to 1,000 octets: the signature equals OpenSSL's
+  on seeded random keys and messages of 0 to 4,096 octets: the signature equals OpenSSL's
   deterministic ECDSA (`deterministic_signing=True`, RFC 6979) as DER and as r ‖ s, and
   OpenSSL verifies it; the driver verifies OpenSSL's randomized signatures, as DER and r ‖ s;
   r or s replaced by 0, n, n + 1, 2^384 − 1, r + n or s + n, a flipped message bit and a wrong
   key are rejected by both; (r, n − s) is accepted by both; the keys 1, 2 and n − 1 sign as
   OpenSSL signs, and 0, n, n + 1 and 2^384 − 1 are refused; `checkkey` agrees with OpenSSL on
-  points off the curve, the points with x = 0, x written as p, y written as p + 1, and bad
-  first octets. 726 checks with 22 rounds (seed 1), 1,622 with 50 (seed 7).
+  points off the curve, the points with x = 0, x written as p, y written as p + 1, and the
+  seven bad first octets (which OpenSSL rejects too). 726 checks with 22 rounds (seed 1), 1,622 with 50 (seed 7).
 
 **The driver** reads one request per line and answers each with one line: `public D` prints
 the public key or `invalid`; `ecdh D Q` prints the shared secret or `invalid`; `sign D M`
 prints r ‖ s, a space and the DER encoding, or `invalid`; `verify Q M S` (S as r ‖ s),
-`verifyder Q M S` (S in DER) and `checkkey Q` print `valid` or `invalid`. M is any even
-number of hex digits up to 8192, and `verifyder`'s S up to 16384; for `verify` an S that is
-not 96 octets, and for all three a Q that is not 97, is answered `invalid` without a call. D must be exactly
+`verifyder Q M S` (S in DER) and `checkkey Q` print `valid` or `invalid`. D must be exactly
 96 hex digits, or the request is malformed (exit status 2). Q may be any even number of hex
 digits up to 1024: a Q that is not 97 octets is answered `invalid` without a call, because a
 TLS implementation rejects a share of the wrong length and the Wycheproof tests need such
-points as inputs; a Q of an odd number of digits or more than 1024 is malformed.
+points as inputs. M may be any even number of hex digits up to 8192; `verify`'s S up to 1024,
+an S that is not 96 octets being answered `invalid` without a call; and `verifyder`'s S up to
+16384. A field of an odd number of digits, or over its limit, is malformed.
 
 **Planted bugs.** By hand (the patches are not in this repository), each in the code alone,
 built with proofs and then, by a temporary `proved = False` target, without them and tested:
@@ -332,13 +343,14 @@ three.
 Rattle makes no claim about timing, and nothing here proves one. The port keeps its sources'
 branch-free shape on secret data: fiat's arithmetic, selections by mask, a scan of the whole
 table for each digit, digits read at addresses that depend only on the loop counter, a fixed
-inversion chain. In the source, two branches depend on secret data: on whether d is in
+inversion chain. In ECDH's source, two branches depend on secret data: on whether d is in
 [1, n − 1] (`ecdh` tests it together with the peer's point, which is public), and on whether
-dQ is the point at infinity. The machine code of the driver built here was read for the field
-operations, the point formulas and the scalar multiplication: their only conditional jumps are
-on loop counters and the stack's limit, and there is no `div` or `idiv` instruction.
-[docs/PORTING.md](docs/PORTING.md#constant-time) says exactly what was checked, and what was
-not; none of it is an analysis of what timing reveals.
+dQ is the point at infinity. The machine code of the driver as built before ECDSA (commit
+fb8bf19) was read for the field operations, the point formulas and the scalar multiplication:
+their only conditional jumps were on loop counters and the stack's limit, and there was no
+`div` or `idiv` instruction. That is an observation of that binary only, not of the current
+one. [docs/PORTING.md](docs/PORTING.md#constant-time) says exactly what was checked, and what
+was not; none of it is an analysis of what timing reveals.
 
 ECDSA's signing keeps the same shape: d, k and the nonce's HMAC state go through fiat's
 arithmetic, the window and branch-free selections; r and s are computed without branches, and
@@ -351,7 +363,7 @@ timing is not analysed here. Verification handles public data and may branch on 
 machine code of the ECDSA functions has not been read.
 
 SP 800-56A Rev. 3 §5.7.1.2 destroys the intermediate values of the primitive (its steps 2 and
-4). That is not implemented or proved: the twin states the primitive's mathematical inputs and
+4), and FIPS 186-5 §6.4.1 step 10 destroys k and k⁻¹. Neither is implemented or proved: the twin states the primitive's mathematical inputs and
 output only, and the code, like its sources, leaves its temporaries on the stack. Nothing
 tests that secrets are wiped.
 
@@ -362,12 +374,12 @@ tests that secrets are wiped.
 | `p384spec/specs/P384.antt` | The twin, which the contracts cite: P-384 and ECDH from SP 800-186, SP 800-56A and SEC 1 |
 | `p384spec/specs/Ecdsa.antt`, `ModN.antt` | The ECDSA twin, from FIPS 186-5, RFC 6979 and RFC 3279, on rattle-sha2's SHA-384 and HMAC twin; and arithmetic modulo n |
 | `p384spec/lemmas/` | `Pow.antt`: `fpow` is x^e mod p, and the laws of exponents; `PowN.antt`, the same modulo n. `Window.antt`: the window method is kP, given the group laws |
-| `p384spec/kats/` | 895 known answers as theorems about the twin (generated by `tools/antt_kats.py`): 843 for ECDH and the group, 31 for ECDSA, 21 for DER |
+| `p384spec/kats/` | 906 known answers as theorems about the twin (generated by `tools/antt_kats.py`): 843 for ECDH and the group, 42 for ECDSA, 21 for DER |
 | `p384/src/` | The library: `fiat.rt` (fiat-crypto's field), `fiatn.rt` (fiat-crypto's arithmetic modulo n, with its inversion and reduction), `field.rt` (constants, inversion, bytes, comparisons), `curve.rt` (AUCurves' RCB formulas), `scalar.rt` (AUCurves' 4-bit window), `ecdh.rt` (ECDH and the checks), `signing.rt`, `verifying.rt` and `der.rt` (ECDSA), all private; `lib.rt` exports `public_key` and `ecdh`, and the module `ecdsa.rt` |
 | `p384/specs/` | What the contracts name: `Field.antt` (`eval`, `feval`, `neval`, R⁻¹ modulo p and n), `Rcb.antt` (the formulas and the window, in the twin's terms), `Ecdh.antt` (`public_key_rcb`, `ecdh_rcb`), `Ecdsa.antt` (`sign_rcb`, `verify_rcb`, `verify_der_rcb`) |
 | `p384/lemmas/` | `Twin.antt`, `SignTwin.antt`, `VerifyTwin.antt`: the code's specification is the twin's, given `RcbLaws` |
 | `p384/proofs/` | The proofs: answers to goals in `Fiat.antt`, `Field.antt`, `Scalar.antt`, `Window.antt` and `Ecdh.antt`; loop invariants in `Invariants.antt`; the other files are lemmas about numbers and lists that cite no goal |
-| `p384/kats/` | The same vectors as theorems about the code's specification, 17 about its formulas on given points (`Group.antt`), and 29 about its ECDSA (`Ecdsa.antt`): 888 |
+| `p384/kats/` | The same vectors as theorems about the code's specification, 17 about its formulas on given points (`Group.antt`), and 37 about its ECDSA (`Ecdsa.antt`): 896 |
 | `cli/` | The test driver: a proved whole program with `p384`, whose executable is the one that the tests run |
 | `tests/` | The tests above, and `vectors.py`, which reads the pinned vectors |
 | `testdata/` | CAVP's, Wycheproof's and ACVP's vectors, pinned ([SOURCES.md](SOURCES.md)) |
@@ -403,6 +415,7 @@ python3 -I tests/validation.py bazel-bin/cli/p384cli
 python3 -I tests/ecdsa_rfc6979.py bazel-bin/cli/p384cli
 python3 -I tests/ecdsa_wycheproof.py bazel-bin/cli/p384cli
 python3 -I tests/ecdsa_acvp.py bazel-bin/cli/p384cli
+python3 -I tests/composite.py bazel-bin/cli/p384cli
 python3 -I tests/ecdsa_openssl.py bazel-bin/cli/p384cli 22 1   # rounds, seed
 python3 -I tools/check_port.py                              # the port's statements against its sources
 ```

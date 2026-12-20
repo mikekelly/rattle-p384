@@ -182,9 +182,10 @@ same (a ∷ xs) (b ∷ ys) = eqb a b && same xs ys
 -- Strict DER decoding: S is accepted exactly when it is der_signature r s for numbers r and
 -- s below 256^48, which are then read from it. The lengths are read where DER puts them
 -- (octet 3 for r's, octet 5 + |r| for s's), the INTEGERs' contents as unsigned integers, and
--- S is accepted only if encoding those gives S back, octet for octet. So BER's other forms
--- (long-form or indefinite lengths, leading zero or 0xff octets, a negative INTEGER, other
--- tags, trailing octets) are all rejected, since DER has one encoding for each value.
+-- S is accepted only if encoding those gives S back, octet for octet. So the non-DER BER
+-- encodings (long-form or indefinite lengths), and whatever is not an encoding at all
+-- (redundant leading octets, a negative INTEGER, other tags, trailing octets), are rejected,
+-- since DER has one encoding for each value.
 abbrev pub der_decode : List ℕ → Option (ℕ × ℕ)
 der_decode S =
     let lr = get_or S 3 0 in

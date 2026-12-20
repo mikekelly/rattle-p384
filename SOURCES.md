@@ -16,7 +16,10 @@ Fetched on 20 December 2026, pinned to these commits. SHA-256 of each file follo
   RFC 9846 and RFC 10024, https://www.rfc-editor.org/rfc/rfc9846.txt and https://www.rfc-editor.org/rfc/rfc10024.txt;
   for ECDSA, FIPS 186-5 §6.4 and Appendix A.3.3 (above), RFC 6979 (§2.3, §3.2, §3.4),
   RFC 3279 §2.2.3 (Ecdsa-Sig-Value), https://www.rfc-editor.org/rfc/rfc3279.txt, and RFC 10073,
-  https://www.rfc-editor.org/rfc/rfc10073.txt (the composite signatures that use it). ITU-T
+  https://www.rfc-editor.org/rfc/rfc10073.txt (the composite signatures that use it;
+  `tests/composite.py` quotes the ECDSA P-384 components of its Appendix E test vectors, read
+  from `src/testvectors.json` of https://github.com/lamps-wg/draft-composite-sigs at commit
+  f0627ab34acfe1aee0abce4bee91ed2b577eab76, the same vectors as the RFC's Appendix E). ITU-T
   X.690's DER rules (§8.1, §8.3, §8.9, §10) are cited from the standard as published, not
   re-read for this repository.
   The hashes below are of the files as read, fetched on 20 December 2026.
@@ -79,4 +82,5 @@ b1bee06a814f92ca4677c85b97519be53869b2bf8edc79ade955fb51c0402b17  rfc9846.txt (r
 456e8f17558fdbd206f968b96fc6f1b4a71ea331ab30ad17f711ab3adaa7d701  rfc6979.txt (RFC 6979, as read; not in this repository)
 6d3f19f18e17fa1c68da5aaf4021327748fabca840d7300443b77357a1fc1614  rfc3279.txt (read; not in this repository)
 f3c1a1e2499eec60c54a6334281b3341307214c41938230a65dbb711dafb43c0  rfc10073.txt (read; not in this repository)
+a60f697f9fd94c3cd5e4501a40c4396d9a9ffc7cf0f8a1ddd87dedbb46a7abf0  testvectors.json, lamps-wg/draft-composite-sigs f0627ab34acfe1aee0abce4bee91ed2b577eab76 (read; not in this repository)
 ```

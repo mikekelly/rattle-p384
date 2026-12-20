@@ -214,27 +214,40 @@ digit is read from word i / 16 of the scalar, i being a loop counter; the invers
 chain. The source divides only by constants, of loop counters: i / 16 and i % 16 for the digit,
 j / 2 and j % 2 for the table (`scalar.rt`), i / 64 and i % 64 for a bit of n − 2
 (`fiatn::exponent_bit`). The inversion modulo n branches on bits of the public constant n − 2,
-chosen by the loop counter, never on x; `fiatn::reduce_once` selects by fiat's mask. The machine
-code of `fiatn.rt`, which nothing calls yet, has not been read.
+chosen by the loop counter, never on x; `fiatn::reduce_once` selects by fiat's mask. ECDSA's
+signing and verification call `fiatn.rt`.
 
-In the source, two branches depend on secret data: on whether d is in [1, n − 1]
-(`public_key` stops early when it is not, and `ecdh` when d is not valid or the peer's point,
-which is public, is not), and on whether the result of the scalar multiplication is the point
-at infinity (`to_affine`).
+In the source, these branches depend on secret data:
 
-The machine code of the driver as built before ECDSA was added (commit fb8bf19,
-`bazel-bin/cli/p384cli`, SHA-256
-`f919f4995f460a66dc667b6a327f3f2de933c5db8b328399026dcae636e7c195`) was read, function by
-function: `fiat::mul_round` and `fiat::add` have no conditional jump; `fiat::mul`,
+- in ECDH, whether d is in [1, n − 1] (`public_key` stops early when it is not, and `ecdh`
+  when d is not valid or the peer's point, which is public, is not), and whether the result
+  of the scalar multiplication is the point at infinity (`to_affine`);
+- in ECDSA's signing (`signing.rt`), whether d is valid (the answer is returned); whether a
+  candidate k fails, k = 0 or k ≥ n tested before kG, R = O by `to_affine`, and r = 0 or s = 0
+  tested after r and s are computed without branches; each fails with probability below
+  2^−194, and the next candidate is then computed, so the time reveals how many candidates
+  were tried. SHA-384 and HMAC-SHA-384 are rattle-sha2's, whose timing is not analysed here.
+
+ECDSA's verification handles public data (the key, the message and the signature) and
+branches on it.
+
+Everything below is about one binary only: the driver as built before ECDSA was added
+(commit fb8bf19, `bazel-bin/cli/p384cli`, SHA-256
+`f919f4995f460a66dc667b6a327f3f2de933c5db8b328399026dcae636e7c195`). Its machine code was
+read, function by function: `fiat::mul_round` and `fiat::add` have no conditional jump; `fiat::mul`,
 `curve::add` and `curve::double` have one each, the check of the stack's limit at entry; the
 conditional jumps of `scalar::scalar_mul` compare loop counters (the table's j, the window's i,
 the scan's j) and the stack's limit, and the scan's selections are vector XORs and ANDs (`vxorps`, `vandps`); there
 is no `div` or `idiv` instruction in any `p384::` function. Not done: a mechanical check of secret-dependent
 timing (with a tool such as Valgrind's memcheck on secrets marked undefined), and a check of
 the functions that the compiler inlined into the driver (`public_key`, `ecdh`,
-`decode_point`). None of this is an analysis of what timing reveals. Wipes are not attempted:
+`decode_point`). The driver built from the current code, with ECDSA, has not been read: none of
+the machine code of `signing.rt`, `verifying.rt`, `der.rt` or `fiatn.rt`, and the observations
+above establish no timing property of it. None of this is an analysis of what timing reveals.
+Wipes are not attempted:
 like its sources, the code leaves its temporaries on the stack, so the destruction of
-intermediate values in SP 800-56A Rev. 3 §5.7.1.2 (steps 2 and 4) is not implemented.
+intermediate values in SP 800-56A Rev. 3 §5.7.1.2 (steps 2 and 4) and of k and k⁻¹ in
+FIPS 186-5 §6.4.1 step 10 is not implemented.
 
 ## Rust habits that cost time
 

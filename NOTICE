@@ -56,6 +56,15 @@ Test vectors
     and ECDSA-KeyGen-FIPS186-5): from the National Institute of Standards and Technology's
     ACVP-Server, https://github.com/usnistgov/ACVP-Server, commit c719d09ba78c, unchanged but
     for their file names. The ACVP-Server notice is in third_party/acvp/NOTICE.txt.
+  - tests/composite.py: the ECDSA P-384 components (two public keys, two private keys and four
+    signatures) and the message and context of the id-MLDSA65-ECDSA-P384-SHA512 and
+    id-MLDSA87-ECDSA-P384-SHA512 test vectors of RFC 10073 (M. Ounsworth, J. Gray, M. Pala,
+    J. Klaußner, S. Fluhrer, "Composite Module-Lattice-Based Digital Signature Algorithm
+    (ML-DSA) for Use in X.509 Public Key Infrastructure", November 2026), Appendix E. RFC 10073
+    is a product of the Internet Engineering Task Force (IETF stream). Copyright (c) 2026 IETF
+    Trust and the persons identified as the document authors. All rights reserved. It is
+    subject to BCP 78 and the IETF Trust's Legal Provisions Relating to IETF Documents
+    (https://trustee.ietf.org/license-info).
   - tests/vectors.py: the P-384 test vectors of RFC 6979 (T. Pornin, "Deterministic Usage of
     the Digital Signature Algorithm (DSA) and Elliptic Curve Digital Signature Algorithm
     (ECDSA)", August 2013), Appendix A.2.6, the key and the SHA-384 signatures, quoted as test

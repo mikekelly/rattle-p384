@@ -71,7 +71,7 @@ The sources, as read (their hashes are in [SOURCES.md](../SOURCES.md)):
 
 ### ECDSA
 
-- **31 theorems about the ECDSA twin** (`p384spec/kats/specs/Ecdsa.antt`), from RFC 6979
+- **42 theorems about the ECDSA twin** (`p384spec/kats/specs/Ecdsa.antt`). 31 from RFC 6979
   A.2.6, P-384 with SHA-384: the public key U of x; for the messages "sample" and "test", h1,
   the HMACs of RFC 6979 §3.2 steps d to g and of step h's first candidate (whose integer is the
   RFC's k), R = kG, the signature (the RFC's r and s), u1 G and u2 Q, verification of r ‖ s, its
@@ -79,16 +79,21 @@ The sources, as read (their hashes are in [SOURCES.md](../SOURCES.md)):
   that signature's DER with a long-form length rejected. A whole signature takes the kernel
   more steps than its default limit, so each HMAC, hash and scalar multiplication is a theorem
   by `refl`, and the signature's theorem puts them together with `ap` along the twin's step
-  functions. **21 more** (`Der.antt`) encode chosen r and s, decode them back, and reject BER's
-  other forms and malformed encodings.
-- **29 about the code's specification** (`p384/kats/specs/Ecdsa.antt`): the same statements of
+  functions. 3 state `bits2octets` at h1 = n − 1, n and n + 1 (n − 1, 0 and 1: the boundary of
+  the discrepancy below). 8 state a retry, which neither RFC vector reaches: on fixed K and V,
+  with d = 2 and e chosen so that the first candidate gives s = 0, the HMACs of step h.3 and of
+  the next candidate, both k G, the first candidate's failure, and `attempt 4 d e K V` giving
+  the second candidate's (r, s). Their expected values come from a transcription of step h.3
+  in `tools/antt_kats.py` (`retry_case`) written apart from the twin; with the twin's retry put
+  back to the old K (the error of its first draft), the theorem is refused. **21 more**
+  (`Der.antt`) encode chosen r and s, decode them back, and reject non-DER BER encodings and
+  malformed ones.
+- **37 about the code's specification** (`p384/kats/specs/Ecdsa.antt`): the same statements of
   `public_key_rcb`, `sign_rcb`, `verify_rcb` and `verify_der_rcb` (`p384/specs/Ecdsa.antt`),
   with R as `kG_rcb k`, and u1 G and u2 Q as the RCB window's projective triples, which one
-  `rcb_add` puts together; the DER rejection is stated of `verify_der_rcb`. So on these inputs
-  the projective form gives the twin's signatures and verdicts.
-- None of these reaches the retry of RFC 6979 §3.2 step h: the first candidate of both
-  messages is good, and a candidate fails with probability below 2^−194. The retry is checked
-  by reading alone (ECDSA departure 1), and the code's retry by its proof.
+  `rcb_add` puts together; the DER rejection is stated of `verify_der_rcb`; and the retry, of
+  `attempt_rcb`, with k G as `kG_rcb`. So on these inputs the projective form gives the twin's
+  signatures and verdicts. The code's retry is the code spec's by its proof.
 - **Planted bugs**, each refused by `bazel build --keep_going //p384spec/kats //p384/kats` (for
   the code spec's, `//p384/kats`, the crate that depends on it) and then undone (`git diff`
   empty after each):
@@ -281,16 +286,18 @@ of 48 big-endian octets, `os2i`.
    a candidate is good; `attempt` tries `attempts` = 4 and then `sign` says `none`, as the
    code returns an error. Modelling HMAC's outputs as independent and uniform, a candidate
    fails when k = 0 or k ≥ n, with probability (2^384 − n + 1)/2^384 < 2^−194.17 (2^384 − n is
-   about 2^189.8); or when r = 0, that is x_R ∈ {0, n}, at most 4 of the n − 1 points kG; or when
-   s = 0, x_R ≡ −e/d modulo n, again at most 4 points (heuristically about 1/n each, so about
-   2/n together). So a candidate fails with probability below 2^−194, and four fail with
-   probability below 2^−776.
+   about 2^189.8). For k uniform in [1, n − 1], kG is uniform over the n − 1 points other than
+   O. r = 0 when x_R ∈ {0, n}; for P-384 both x = 0 and x = n are x-coordinates of two points
+   of the curve each, so r = 0 with probability exactly 4/(n − 1). s = 0 when
+   r ≡ −e·d⁻¹ (mod n), which at most two values of x_R below p give, so at most 4 points, with
+   probability at most 4/(n − 1). So a candidate fails with probability below
+   2^−194.17 + 8/(n − 1) < 2^−194, and four fail with probability below 2^−776.
 2. **r = 0 and s = 0 are retried.** FIPS 186-5 §6.4.1 step 11 says that if r = 0 or s = 0 and
    k was generated deterministically, the algorithm outputs failure (its note: a new k "will
    again lead to the same values"). RFC 6979 §3.2 step h.3 and §3.4 instead call a k that gives
    r = 0 unsuitable and go on to the next candidate; RFC 6979 says nothing of s = 0. The twin
    goes on to the next candidate for both, as the twin's header says. The difference needs
-   r = 0 or s = 0 from a valid k, with probability about 2/n.
+   r = 0 or s = 0 from a valid k, with probability at most 8/(n − 1).
 3. **R = O counts as r = 0.** `x_mod_n infinity = 0`, so a candidate whose R is the point at
    infinity is retried. No k in [1, n − 1] gives O, since G has prime order n, so this does not
    arise. In verification, R1 = O is rejected, as §6.4.2 step 6 says.
@@ -303,9 +310,28 @@ of 48 big-endian octets, `os2i`.
    §6.4.2 says it "should" be; and only the 97-octet uncompressed form decodes (departure 4
    above).
 7. **Only DER is accepted.** RFC 3279 §2.2.3 asks for Ecdsa-Sig-Value in ASN.1; `der_decode`
-   takes DER alone, so a BER encoding of a valid signature is rejected.
+   takes DER alone, so a non-DER BER encoding of a valid signature is rejected.
 8. **Intermediate values are not destroyed** (FIPS 186-5 §6.4.1 step 10 securely destroys k
    and k⁻¹); as in departure 6 above, the twin states inputs and outputs only.
+
+## ECDSA: where FIPS 186-5's text and RFC 6979 differ
+
+Apart from the departures above, the two texts that the twin follows differ at one point, and
+the twin, like the code, follows RFC 6979. FIPS 186-5 Appendix A.3.3 step 1.2 computes
+bits2octets(h1) by Appendix B.2.4 with modulus n, whose step 3, in the February 2023 PDF read
+here (SHA-256 in SOURCES.md), reduces the integer only when it is greater than n: an integer
+equal to n is kept as it is. RFC 6979 §2.3.4 reduces modulo q unconditionally, so n becomes 0.
+
+| h1's integer | FIPS 186-5 B.2.4, as published | RFC 6979 §2.3.4 | Twin and code |
+|---|---|---|---|
+| n − 1 | n − 1 | n − 1 | n − 1 |
+| n | n | 0 | 0 |
+| n + 1 | 1 | 1 | 1 |
+
+Only the DRBG's seed differs, when SHA-384(M) is exactly n; e modulo n, in s and in
+verification, is the same either way. `bits2octets-n-minus-1`, `bits2octets-n` and
+`bits2octets-n-plus-1` in `p384spec/kats/specs/Ecdsa.antt` prove the twin's values. NIST lists
+pending corrections to FIPS 186-5; whether this is among them was not established.
 
 ## ECDSA: from the twin to the code
 
@@ -316,5 +342,5 @@ affine (`sum_of_rcb`). Everything else is the twin's own definitions, imported, 
 `attempt_rcb`'s retry. `p384/lemmas/SignTwin.antt` proves `sign_rcb s M ≡ sign s M`, and
 `p384/lemmas/VerifyTwin.antt` proves `verify_rcb P M S ≡ verify P M S` and
 `verify_der_rcb P M S ≡ verify_der P M S`, for every input, given `RcbLaws` (from
-`window-good`, `to-affine` and, for u1 G + u2 Q, `add-good`); the 29 KATs check them on
+`window-good`, `to-affine` and, for u1 G + u2 Q, `add-good`); the 37 KATs check them on
 RFC 6979's inputs without it.
