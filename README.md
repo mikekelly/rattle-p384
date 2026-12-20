@@ -420,8 +420,8 @@ python3 -I tests/ecdsa_openssl.py bazel-bin/cli/p384cli 22 1   # rounds, seed
 python3 -I tools/check_port.py                              # the port's statements against its sources
 ```
 
-From a clean output tree, in a new checkout, `bazel build //...` took 3 min 40 s on 8 cores
-of this machine (`nice -n 19 taskset -c 8-15`, `--jobs=8`), most of it checking the proofs of
+From a clean output tree, in a new checkout, `bazel build //...` took 3 min 58 s on 8 cores
+of this machine (`nice -n 19 taskset -c 16-23`, `--jobs=8`), most of it checking the proofs of
 Rattle's standard library; it checks rattle-sha2's proofs and every proof and KAT here. The
 driver it built, `bazel-bin/cli/p384cli`, has SHA-256
 `971d4db1c4269218b78804135615796f74a0fdd01d6e6f2e409b302d1354974f`, the same as in the
