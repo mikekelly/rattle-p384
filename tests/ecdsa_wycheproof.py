@@ -7,9 +7,8 @@ through the p384cli driver.
   group's public key (97 octets, uncompressed) and the test's message. "valid" (194 tests)
   must give `valid`, and "invalid" (310 tests) `invalid`. Three invalid tests (tcId 47, 106
   and 148: a SEQUENCE, an r and an s of over 4,000 octets, to check for overflows) have
-  signatures of more than the driver's 1024 hex digits; such a request is malformed, so each
-  is sent alone after a well-formed request, and must stop the driver with exit status 2
-  after one answer.
+  signatures of 8,404 to 8,408 hex digits, within the 16,384 that the driver takes for
+  `verifyder`, so they reach `verify_der` like the rest.
 - ecdsa_secp384r1_sha384_p1363_test.json, 280 tests whose signatures are r ‖ s: `verify`.
   "valid" (193 tests) must give `valid`, and "invalid" (87 tests) `invalid`; 19 of the invalid
   ones have signatures that are not 96 octets, which the driver answers `invalid` without a
@@ -31,33 +30,25 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import driver  # noqa: E402
 import vectors  # noqa: E402
 
-LIMIT = 1024    # hex digits of S that the driver takes
+LIMIT = 16384   # hex digits of a DER S that the driver takes
 
 
 def main():
     binary = sys.argv[1]
     der, p1363 = vectors.ecdsa_wycheproof_der(), vectors.ecdsa_wycheproof_p1363()
-    lines, wanted, names, over = [], [], [], []
+    lines, wanted, names = [], [], []
     for file, command, tests in (("DER", "verifyder", der), ("P1363", "verify", p1363)):
         for t in tests:
             line = f"{command} {t['public']} {t['msg']} {t['sig']}"
             name = f"{file} tcId {t['tcId']} ({t['result']}, {', '.join(t['flags'])}): {t['comment']}"
-            if len(t["sig"]) > LIMIT:
-                over.append((name, line, t))
-                continue
+            assert len(t["sig"]) <= LIMIT
             lines.append(line)
             wanted.append(t["result"])
             names.append(name)
-    assert [t["tcId"] for _, _, t in over] == [47, 106, 148]
-    assert all(t["result"] == "invalid" for _, _, t in over)
+    long = [t["tcId"] for t in der if len(t["sig"]) > 1024]
+    assert long == [47, 106, 148] and all(t["result"] == "invalid" for t in der if len(t["sig"]) > 1024)
     got = driver.answers(binary, lines)
     failures = [(n, w, g) for n, w, g in zip(names, wanted, got) if w != g]
-    # A well-formed request first, so that exit status 2 is seen to come after one answer.
-    first = lines[0]
-    for name, line, _ in over:
-        status, out = driver.run(binary, [first, line])
-        if status != 2 or out != [got[0]]:
-            failures.append((name, "exit status 2 after one answer", f"exit {status}, answers {out}"))
     for n, w, g in failures[:10]:
         print(f"FAIL {n}\n  want {w}\n  got  {g}")
     total = len(der) + len(p1363)
@@ -65,7 +56,7 @@ def main():
     short = sum(1 for t in p1363 if len(t["sig"]) != 192)
     assert short == 19 and all(t["result"] == "invalid" for t in p1363 if len(t["sig"]) != 192)
     print(f"{total - len(failures)} of {total} Wycheproof ECDSA tests passed: DER {d['valid']} valid and "
-          f"{d['invalid']} invalid ({len(over)} of them over the driver's limit, malformed), "
+          f"{d['invalid']} invalid ({len(long)} of them over 4,000 octets), "
           f"P1363 {p['valid']} valid and {p['invalid']} invalid ({short} of them not 96 octets, "
           f"answered by the driver for their length); none acceptable")
     sys.exit(1 if failures else 0)

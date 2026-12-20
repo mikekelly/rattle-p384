@@ -244,7 +244,8 @@ All run on the verified driver, `bazel-bin/cli/p384cli`, and all pass.
   wrong length, 0 to 98 hex digits and 192, digits that are not hex, public keys of an odd
   number of digits or more than 1024, missing and extra fields, two spaces, a trailing space, a
   carriage return, unknown commands; and 172 for the ECDSA commands: wrong field counts, odd or
-  non-hex digits, messages over 8192 digits, keys and signatures over 1024) each stop the
+  non-hex digits, messages over 8192 digits, keys and raw signatures over 1024, DER signatures
+  over 16384) each stop the
   driver with exit status 2 after it has answered the request before; 5 lines that are not
   valid UTF-8 each stop it with status 1; empty lines, upper-case hex and a missing final
   newline are accepted; public keys of 0, 49, 98 and 512 octets are answered `invalid`; and
@@ -262,10 +263,9 @@ ECDSA:
   (504: 194 valid, 310 invalid) through `verifyder`, and of its `_p1363` variant (280: 193
   valid, 87 invalid) through `verify`, each with Wycheproof's outcome. Neither file has an
   "acceptable" test at the pinned commit; the 7 BER encodings and the INTEGER without its
-  leading zero are invalid there, and rejected by the strict decoder. Three DER signatures of
-  over 4,000 octets exceed the driver's limit of 1024 hex digits and are checked to be
-  malformed requests; 19 P1363 signatures that are not 96 octets are answered `invalid` by the
-  driver for their length. 784 checks.
+  leading zero are invalid there, and rejected by the strict decoder, as are three DER
+  signatures of over 4,000 octets; 19 P1363 signatures that are not 96 octets are answered
+  `invalid` by the driver for their length. 784 checks.
 - `tests/ecdsa_acvp.py`: NIST ACVP's DetECDSA-SigGen-FIPS186-5 for P-384 with SHA2-384 (11
   signatures, r and s exact, and each group's public key), ECDSA-SigVer-1.0 (7: 1 passed, 6
   failed; FIPS 186-5's SigVer set has no SHA2-384), ECDSA-KeyVer-FIPS186-5 (3) and
@@ -284,8 +284,8 @@ ECDSA:
 the public key or `invalid`; `ecdh D Q` prints the shared secret or `invalid`; `sign D M`
 prints r ‖ s, a space and the DER encoding, or `invalid`; `verify Q M S` (S as r ‖ s),
 `verifyder Q M S` (S in DER) and `checkkey Q` print `valid` or `invalid`. M is any even
-number of hex digits up to 8192; for `verify` an S that is not 96 octets, and for all three a
-Q that is not 97, is answered `invalid` without a call. D must be exactly
+number of hex digits up to 8192, and `verifyder`'s S up to 16384; for `verify` an S that is
+not 96 octets, and for all three a Q that is not 97, is answered `invalid` without a call. D must be exactly
 96 hex digits, or the request is malformed (exit status 2). Q may be any even number of hex
 digits up to 1024: a Q that is not 97 octets is answered `invalid` without a call, because a
 TLS implementation rejects a share of the wrong length and the Wycheproof tests need such

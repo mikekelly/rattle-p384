@@ -16,7 +16,7 @@ public key of 0, 49 or 98 octets is answered `invalid`.
 The ECDSA commands `sign D M`, `verify Q M S`, `verifyder Q M S` and `checkkey Q` are sent the
 same way. Malformed: every private key of the wrong length for `sign` (as above), each field of
 an odd number of digits, with a digit that is not hex, or over its limit (M of 8194 digits, Q
-and S of 1026), a field missing or extra, two spaces, a trailing space, a leading space, a
+and `verify`'s S of 1026, `verifyder`'s S of 16386), a field missing or extra, two spaces, a trailing space, a leading space, a
 carriage return, and unknown commands. Well-formed, with RFC 6979's A.2.6 key: an empty M and
 an M of 4096 octets, the limit, each signed as OpenSSL signs it and the signature accepted; an
 empty S, an empty Q, an S of 95, 97 or 512 octets for `verify` and of 512 for `verifyder`, and a
@@ -78,7 +78,7 @@ def malformed_lines():
 def ecdsa_malformed_lines():
     lines = [f"sign {(X * 3)[:n]} {M}" for n in list(range(0, 96)) + [97, 98, 192]]
     good = {"sign": [X, M], "verify": [U, M, RS], "verifyder": [U, M, DER], "checkkey": [U]}
-    limits = {X: None, M: 8194, U: 1026, RS: 1026, DER: 1026}
+    limits = {X: None, M: 8194, U: 1026, RS: 1026, DER: 16386}
     for command, fields in good.items():
         for i, value in enumerate(fields):
             spoiled = [value[:-1], value[:10] + "g" + value[11:], value[:10] + "x" + value[11:]]

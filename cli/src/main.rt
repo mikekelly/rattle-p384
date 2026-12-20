@@ -18,7 +18,8 @@
 //!   is not 97 octets is `invalid` without a call.
 //!
 //! D is exactly 96 hex digits (48 octets, big-endian). Q and S are an even number of hex digits,
-//! at most 1024, possibly none; M an even number of hex digits, at most 8192, possibly none. The output is lowercase hex. When a function returns false the
+//! at most 1024 (16384 for `verifyder`'s S), possibly none; M an even number of hex digits, at
+//! most 8192, possibly none. The output is lowercase hex. When a function returns false the
 //! driver prints `invalid` and not the function's buffer, whose zeros only the proof covers.
 //! Fields are split by single spaces. Empty lines are skipped. At a malformed line it stops,
 //! with exit status 2. The input is UTF-8 text: a line that is not valid UTF-8 is an input
@@ -255,7 +256,8 @@ fn answer(line: &[u8]) -> Option<Vec<u8>> {
             Some(bytes) => bytes,
             None => return None,
         };
-        let signature_bytes = match text::unhex(fields[3].as_slice()) {
+        let der = text::same(fields[0].as_slice(), b"verifyder");
+        let signature_bytes = match text::unhex_up_to(fields[3].as_slice(), if der { 16384 } else { 1024 }) {
             Some(bytes) => bytes,
             None => return None,
         };
@@ -263,7 +265,7 @@ fn answer(line: &[u8]) -> Option<Vec<u8>> {
             Some(public) => public,
             None => return Some(invalid()),
         };
-        if text::same(fields[0].as_slice(), b"verifyder") {
+        if der {
             return Some(verdict(p384::ecdsa::verify_der(&public, message.as_slice(), signature_bytes.as_slice())));
         }
         let signature = match raw96(signature_bytes.as_slice()) {
