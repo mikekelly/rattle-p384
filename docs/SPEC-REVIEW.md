@@ -114,8 +114,9 @@ that arithmetic in the twin's terms, and the contracts cite it:
   with `proj_to_affine (rcb_window_mul d (x, y, 1))` in place of `window_mul d (affine x y)`.
 - `p384/lemmas/Twin.antt` proves `ecdh_rcb s M ≡ ecdh s M` and
   `public_key_rcb s ≡ public_key s` for every s and M, given `RcbLaws`: that one RCB addition or
-  doubling of coordinates that stand for points of the curve stands for the twin's sum or
-  double, again a point of the curve. That is the RCB paper's Theorem 1 for these formulas,
+  doubling of coordinates below p that stand for points of the curve gives coordinates below p
+  that stand for the twin's sum or double, again a point of the curve. (The bound matters:
+  without it, (0 : p : 0) would stand for the point at infinity although p is 0 in GF(p).) That is the RCB paper's Theorem 1 for these formulas,
   together with closure; for P-384 it rests on p being prime and on the curve having no point
   of order 2 (x³ − 3x + b has no root modulo p), and it is not proved here. With both
   `RcbLaws` and `GroupLaws`, the code computes the x-coordinate of dQ as SEC 1 defines dQ.

@@ -71,8 +71,8 @@ computed by the affine group law. `specs.public_key_rcb` and `specs.ecdh_rcb`
 (`p384/specs/Ecdh.antt`) are the same functions with the scalar multiple computed as the code
 computes it: the same 4-bit window, over the RCB formulas in projective coordinates
 (`p384/specs/Rcb.antt`), then one division by Z. `RcbLaws` (`p384/lemmas/Twin.antt`) says that
-one RCB addition or doubling of coordinates standing for two points of the curve stands for
-their sum under the twin's group law. That is the RCB paper's theorem; it needs p prime and no
+one RCB addition or doubling of coordinates below p standing for points of the curve gives
+coordinates below p standing for their sum, or double, under the twin's group law. That is the RCB paper's theorem; it needs p prime and no
 point of order 2, and it is **not proved** here. So the first clause is unconditional and the
 second holds if the RCB theorem does.
 

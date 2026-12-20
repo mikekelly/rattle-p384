@@ -4,8 +4,9 @@
 -- public_key and ecdh with the scalar multiplication done by the RCB formulas in projective
 -- coordinates (specs/Rcb.antt). This file proves that those are the twin's public_key and ecdh,
 -- whose scalar multiplication is done by the affine group law of SP 800-186 Appendix A.1.1,
--- for every input, given `RcbLaws`: that one RCB addition or doubling of coordinates standing
--- for two points of the curve stands for their sum, which is again a point of the curve. That is
+-- for every input, given `RcbLaws`: that one RCB addition or doubling of coordinates below p
+-- standing for points of the curve gives coordinates below p standing for their sum, which is
+-- again a point of the curve. That is
 -- the RCB paper's Theorem 1 for these formulas, with the closure of the group law; it rests on p
 -- being prime and on the curve having no point of order 2, and it is not proved here
 -- (docs/SPEC-REVIEW.md). Everything else is: the tables, the digits, the selection by digit,
@@ -38,11 +39,19 @@ abbrev pub represents : ProjPoint → Point → Type 0
 represents R infinity = (R.0 ≡ 0) × (R.2 ≡ 0) × (R.1 ≢ 0)
 represents R (affine x y) = (R.2 ≢ 0) × (fdiv R.0 R.2 ≡ x) × (fdiv R.1 R.2 ≡ y)
 
-abbrev pub good : ProjPoint → Point → Type 0
-good R A = represents R A × on_curve_point A
+-- Coordinates below p, as every value of the field operations is.
+abbrev pub in_range : ProjPoint → Type 0
+in_range R = (R.0 < p) × (R.1 < p) × (R.2 < p)
 
--- What the RCB formulas are taken to do: their addition and doubling of coordinates that stand
--- for points of the curve stand for the twin's sum and double, which are points of the curve.
+-- R, with its coordinates below p, stands for A, a point of the curve. Without the bound,
+-- coordinates such as (0 : p : 0) would stand for the point at infinity although p is 0 in
+-- GF(p), and no formula could keep that.
+abbrev pub good : ProjPoint → Point → Type 0
+good R A = in_range R × represents R A × on_curve_point A
+
+-- What the RCB formulas are taken to do: their addition and doubling of coordinates below p
+-- that stand for points of the curve give coordinates below p that stand for the twin's sum
+-- and double, which are points of the curve.
 pub record RcbLaws : Type 0 where
   pub add-good : (R1 R2 : ProjPoint) (A1 A2 : Point) → good R1 A1 → good R2 A2 → good (rcb_add R1 R2) (add A1 A2)
   pub double-good : (R : ProjPoint) (A : Point) → good R A → good (rcb_double R) (double A)
@@ -55,7 +64,7 @@ all_good [] (A ∷ As) = ⊥
 all_good (R ∷ Rs) (A ∷ As) = good R A × all_good Rs As
 
 id-good : good proj_identity infinity
-id-good = ((refl, refl, λ e. absurd (cc e)), _)
+id-good = ((omega, omega, omega), (refl, refl, λ e. absurd (cc e)), _)
 
 get-good : (Rs : List ProjPoint) (As : List Point) (i : ℕ) (dR : ProjPoint) (dA : Point)
     → all_good Rs As → good dR dA → good (get_or Rs i dR) (get_or As i dA)
@@ -122,7 +131,7 @@ fdiv-one x h =
     ap (fmul x) one ∙ omega h
 
 from-affine : (x y : ℕ) → x < p → y < p → on_curve x y ≡ true → good (x, y, 1) (affine x y)
-from-affine x y hx hy hc = ((λ e. absurd (cc e), fdiv-one x hx, fdiv-one y hy), (hx, hy, hc))
+from-affine x y hx hy hc = ((hx, hy, omega), (λ e. absurd (cc e), fdiv-one x hx, fdiv-one y hy), (hx, hy, hc))
 
 -- What the twin's checks of a peer's point give.
 decoded-good : (M : List ℕ)
@@ -174,7 +183,7 @@ ecdh-is-twin L s M =
     by-check false e = refl
     by-check true e =
         let g = window-good L (os2i s) _ _ (decoded-good M e) in
-        ap twin-tail (to-affine _ _ g.0)
+        ap twin-tail (to-affine _ _ g.1)
 
 -- The code's public key is the twin's, given RcbLaws.
 abbrev twin-key : Point → Option (List ℕ)
@@ -198,5 +207,5 @@ pub public_key-is-twin : (L : RcbLaws) (s : List ℕ) → public_key_rcb s ≡ p
 public_key-is-twin L s =
     let g = window-good L (os2i s) _ _ base-good in
     public_key_rcb-unfold s
-    ∙ ap (λ A. cond (valid_scalar (os2i s)) (twin-key A) none) (to-affine _ _ g.0)
+    ∙ ap (λ A. cond (valid_scalar (os2i s)) (twin-key A) none) (to-affine _ _ g.1)
     ∙ sym (public_key-unfold s)
