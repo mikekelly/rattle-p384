@@ -4,8 +4,10 @@ Fetched on 20 December 2026, pinned to these commits. SHA-256 of each file follo
 
 - `third_party/fiat-crypto/`: https://github.com/mit-plv/fiat-crypto, commit 88d4884b1206, `fiat-rust/src/p384_64.rs` and `p384_scalar_64.rs` (Rust generated from Coq-verified templates: word-by-word Montgomery arithmetic modulo p and modulo the group order n), with `COPYRIGHT` and its three licence files. MIT OR Apache-2.0 OR BSD-1-Clause.
 - `third_party/aucurves/`: https://github.com/AU-COBRA/AUCurves, commit f1df41d1d9c2, `p384-safe-rust/` (README, Cargo.toml, `src/`) and `LICENSE`: P-384 group arithmetic, including Rust extracted from Rocq for the a = −3 complete formulas of Renes, Costello and Batina (below). The repository's `LICENSE` is MIT; the crate's `Cargo.toml` declares `license = "Apache-2.0"`. `LICENSE-APACHE` is the Apache License 2.0 as published at https://www.apache.org/licenses/LICENSE-2.0.txt, added here because of that declaration; it is not a file of AUCurves.
-- `testdata/wycheproof/`: https://github.com/C2SP/wycheproof, commit cb2308fa39a7, `testvectors_v1/ecdh_secp384r1_ecpoint_test.json` and `ecdh_secp384r1_test.json`, with Wycheproof's `LICENSE`. Apache License 2.0. The tests use the first. The second, with public keys wrapped in SubjectPublicKeyInfo, is kept but not used: its valid tests are the first file's, with the same keys, points and shared secrets (checked), and its other tests are about the ASN.1 encoding and explicit curve parameters, which this library does not parse.
+- `testdata/wycheproof/`: https://github.com/C2SP/wycheproof, commit cb2308fa39a7, `testvectors_v1/ecdh_secp384r1_ecpoint_test.json` and `ecdh_secp384r1_test.json`, with Wycheproof's `LICENSE`. Apache License 2.0. The tests use the first. The second, with public keys wrapped in SubjectPublicKeyInfo, is kept but not used: its valid tests are the first file's, with the same keys, points and shared secrets (checked), and its other tests are about the ASN.1 encoding and explicit curve parameters, which this library does not parse. From the same commit, `testvectors_v1/ecdsa_secp384r1_sha384_test.json` (ECDSA signatures in ASN.1 DER, 504 tests) and `ecdsa_secp384r1_sha384_p1363_test.json` (signatures as r ‖ s, 280 tests), used by tests/ecdsa_wycheproof.py.
 - `testdata/cavp/ecccdhtestvectors.zip`: NIST CAVP, https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Algorithm-Validation-Program/documents/components/ecccdhtestvectors.zip (`KAS_ECC_CDH_PrimitiveTest.txt`, 2012), the ECC CDH primitive tests, including P-384. From the National Institute of Standards and Technology; NIST's distribution statement for such data, quoted from https://www.nist.gov/open/license, is in `third_party/nist/NOTICE.txt`.
+- `testdata/acvp/`: NIST ACVP-Server, https://github.com/usnistgov/ACVP-Server, commit c719d09ba78c, `gen-val/json-files/` DetECDSA-SigGen-FIPS186-5, ECDSA-SigVer-1.0 (ECDSA-SigVer-FIPS186-5 has no tests with SHA2-384), ECDSA-KeyVer-FIPS186-5 and ECDSA-KeyGen-FIPS186-5: each set's `prompt.json`, `expectedResults.json` and `internalProjection.json`, renamed with the set's name in front. The tests use those for P-384 (with SHA2-384, for signatures). From the National Institute of Standards and Technology; its notice is in `third_party/acvp/NOTICE.txt`.
+- RFC 6979, https://www.rfc-editor.org/rfc/rfc6979.txt: the P-384 key of its Appendix A.2.6, and the k, r and s of its SHA-384 signatures of "sample" and "test", are typed into `tests/vectors.py`, which cites the appendix. The RFC itself is not in this repository; the hash below is of the text that was read.
 - Read and cited, not copied (the twin is written from these; docs/SPEC-REVIEW.md cites their
   sections): NIST SP 800-186 (February 2023), https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-186.pdf;
   NIST SP 800-56A Rev. 3 (April 2018), https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-56Ar3.pdf;
@@ -22,7 +24,7 @@ Fetched on 20 December 2026, pinned to these commits. SHA-256 of each file follo
   formulas for a = −3. The paper proves that addition law; `RcbLaws` (p384/lemmas/Twin.antt)
   also asks that the transcribed chains compute it in the twin's representation, with every
   coordinate below p, which is this repository's obligation, not the paper's.
-- Tools of the tests, not pinned in this repository: OpenSSL 3.5.5 and pyca/cryptography 46.0.5 (tests/openssl.py).
+- Tools of the tests, not pinned in this repository: OpenSSL 3.5.5 and pyca/cryptography 46.0.5 (tests/openssl.py and tests/ecdsa_openssl.py; tests/protocol.py also states two signatures that they made, as constants).
 
 ```
 6c935d087a2992d0f092665400a2fa99c98db58d96fbe29368f8f48182bed9aa  third_party/fiat-crypto/COPYRIGHT
@@ -47,11 +49,26 @@ ebaf4305ead643dfdd02116762bed565ee430adb2ac6fef4b4c8e53b86ecd3a7  third_party/au
 58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd  testdata/wycheproof/LICENSE
 ffa7835fe1de359dff762c8f1272b98acebd5578e2f855d969051ff956c6dca3  testdata/wycheproof/ecdh_secp384r1_ecpoint_test.json
 25a9c41573dbea97c5b4be2dd00369fa68dc37ac8f41807d8e16226d188ec6a7  testdata/wycheproof/ecdh_secp384r1_test.json
+8a5b3ae1760975143414811f13588c24d951d9d8c904195087ba327591dfe9cc  testdata/wycheproof/ecdsa_secp384r1_sha384_test.json
+e27344bf6daae75fa19663620883809f91c79fc4b4420eff9eae8036b34476be  testdata/wycheproof/ecdsa_secp384r1_sha384_p1363_test.json
 5fff092551f2d72e89a3d9362711878708f9a14b502f0dfae819649105b0ea39  testdata/cavp/ecccdhtestvectors.zip
+c3027857b8b78b341245fb0257535c1ee770e50ca222a396003465485bbe3092  testdata/acvp/DetECDSA-SigGen-FIPS186-5-prompt.json
+db31128abec109cc5cac1dd6dc6a79d5d9d3530a04702e597b2a62fc43bf580e  testdata/acvp/DetECDSA-SigGen-FIPS186-5-expectedResults.json
+161813f3e67428d2ec656ef63a179efa95cf649d321fa7f7ae9333c8f57cc59e  testdata/acvp/DetECDSA-SigGen-FIPS186-5-internalProjection.json
+eb41243f151f14ecb8e906d5d20a2809262fa9d8442a48cb4299ced5e6f30f8b  testdata/acvp/ECDSA-SigVer-1.0-prompt.json
+8a2b5e18f08cfa4846dcbc64c5f38bde94127c9549feeb42130acc4fcfa5f97e  testdata/acvp/ECDSA-SigVer-1.0-expectedResults.json
+b987739127a54ff86c1018771390b8124b440d0d6011610f21eccfd74754e430  testdata/acvp/ECDSA-SigVer-1.0-internalProjection.json
+066e3aef9fc8de4c4788d25759e5160fd59d70c1abc8ffcc766f1532cd2e32ab  testdata/acvp/ECDSA-KeyVer-FIPS186-5-prompt.json
+4f989d4daa195550adff96b1d06585b81947b3eb5f06bfa46f2764197faa8d82  testdata/acvp/ECDSA-KeyVer-FIPS186-5-expectedResults.json
+b8c47508838e8fb9f57eac1fbfda75a4f0b7d340e3a685bc667a19fc8c8c4aaa  testdata/acvp/ECDSA-KeyVer-FIPS186-5-internalProjection.json
+16b2f9e9414f5d9735796790beebba6a2be24b7b0bc4004f65a8e05fa2072222  testdata/acvp/ECDSA-KeyGen-FIPS186-5-prompt.json
+af854273d20b17db141217061b52ce4ca9dd11eba1a17e48634eda0fdcff8c08  testdata/acvp/ECDSA-KeyGen-FIPS186-5-expectedResults.json
+92ecd4c54e50dfb8f3f5a8e820d0380408727261d16e3035c2f6b5fee01827ca  testdata/acvp/ECDSA-KeyGen-FIPS186-5-internalProjection.json
 53c7cf3340528aaa0a7bbeaef947f2099568192367d4341a7d4abceb55f78432  NIST.SP.800-186.pdf (read; not in this repository)
 6b315e3a91012981f9a88ad62c97ea7d4b170a7746e713f34dd29538ee46f403  NIST.SP.800-56Ar3.pdf (read; not in this repository)
 fbb9c7c2ba442f03c57b63b43c888311903c9d0f29f89b06efdebd9b619140c5  NIST.FIPS.186-5.pdf (read; not in this repository)
 54687189af3de645756a30a801b596fd14c6566992c13bfd58eede399f324a89  sec1-v2.pdf (read; not in this repository)
 b1bee06a814f92ca4677c85b97519be53869b2bf8edc79ade955fb51c0402b17  rfc9846.txt (read; not in this repository)
 5efcfacef53549ec4ff57450dfec28085b34cf3f34d829c541c0ddbe19230dfe  rfc10024.txt (read; not in this repository)
+456e8f17558fdbd206f968b96fc6f1b4a71ea331ab30ad17f711ab3adaa7d701  rfc6979.txt (RFC 6979, as read; not in this repository)
 ```

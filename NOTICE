@@ -39,11 +39,22 @@ Rattle
   - .bazelrc repeats some settings of rattle/.bazelrc.
 
 Test vectors
-  - testdata/wycheproof: C2SP Wycheproof, Copyright 2016-2026 The Wycheproof Authors.
+  - testdata/wycheproof (the ECDH tests for secp384r1, and the ECDSA tests for secp384r1 with
+    SHA-384): C2SP Wycheproof, Copyright 2016-2026 The Wycheproof Authors.
     Apache License 2.0: testdata/wycheproof/LICENSE.
   - testdata/cavp/ecccdhtestvectors.zip: from the National Institute of Standards and
     Technology's Cryptographic Algorithm Validation Program, unchanged. NIST's distribution
     statement for data that is not Standard Reference Data is in third_party/nist/NOTICE.txt.
+  - testdata/acvp (ECDSA's DetECDSA-SigGen-FIPS186-5, ECDSA-SigVer-1.0, ECDSA-KeyVer-FIPS186-5
+    and ECDSA-KeyGen-FIPS186-5): from the National Institute of Standards and Technology's
+    ACVP-Server, https://github.com/usnistgov/ACVP-Server, commit c719d09ba78c, unchanged but
+    for their file names. The ACVP-Server notice is in third_party/acvp/NOTICE.txt.
+  - tests/vectors.py: the P-384 test vectors of RFC 6979 (T. Pornin, "Deterministic Usage of
+    the Digital Signature Algorithm (DSA) and Elliptic Curve Digital Signature Algorithm
+    (ECDSA)", August 2013), Appendix A.2.6, the key and the SHA-384 signatures, quoted as test
+    data. They are the RFC's (Copyright (c) 2013 IETF Trust and the persons identified as the
+    document authors, subject to BCP 78 and the IETF Trust's Legal Provisions Relating to IETF
+    Documents, as the RFC states), not under this repository's MIT License.
   - p384spec/kats and p384/kats state the Wycheproof vectors and the CAVP P-384 vectors as
     AnTT theorems (tools/antt_kats.py), converted on 20 December 2026 without changing their
     values.
