@@ -1,2 +1,3 @@
 pub mod Pow
+pub mod PowN
 pub mod Window

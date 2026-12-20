@@ -22,6 +22,7 @@
 #![total]
 
 mod fiat;
+mod fiatn;
 mod field;
 mod curve;
 mod scalar;

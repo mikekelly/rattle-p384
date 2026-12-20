@@ -1,0 +1,149 @@
+-- The arithmetic of fiat-crypto's word-by-word Montgomery multiplication modulo n, the order of
+-- G, and of the inversion modulo n, about numbers alone: these lemmas cite no goal. Mont.antt's
+-- row, add7, eval-of and eval7-of name no modulus, and serve for n as they do for p.
+
+from Prim.Native.Nat use bit_and, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bits use bit_and-two-pow-sub-one, bit_and_comm, two-pow-pos, zero-bit_and
+from native.Bool use eqb
+from native.List use get_elem?, length
+from native.Nat use add-mul-div_left, div-div-eq-div-mul, mod-mul-mod, mul-mod, pow-add
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.p384.specs.Field use Rn_inv, eval
+from Rattle.p384spec.specs.P384 use n
+from Rattle.p384spec.specs.ModN use nadd, nmul, nsub
+
+-- The reduction step clears the low word: m is the low word of s · 0x6ed46089e88fdc45, which is
+-- s · (−n⁻¹) mod 2^64, and l is the low word of m · 0xecec196accc52973, n's low word, so l is
+-- −s mod 2^64: 0x6ed46089e88fdc45 · 0xecec196accc52973 + 1 is a multiple of 2^64.
+pub low-zero-n : {s m h l k z c : ℕ} → m + 2 ^ 64 * h ≡ s * 0x6ed46089e88fdc45 → l + 2 ^ 64 * k ≡ m * 0xecec196accc52973
+    → z + 2 ^ 64 * c ≡ 0 + s + l → z < 2 ^ 64 → z ≡ 0
+low-zero-n em el ez hz = omega
+
+-- A Montgomery product o = a · b · R⁻¹ mod n stands for the product of what a and b stand for.
+pub neval-mul : (o a b : ℕ) → o ≡ a * b * Rn_inv % n → o * Rn_inv % n ≡ nmul (a * Rn_inv % n) (b * Rn_inv % n)
+neval-mul o a b h =
+    let e : a * b * Rn_inv * Rn_inv ≡ a * Rn_inv * (b * Rn_inv) = omega in
+    ap (λ x. x * Rn_inv % n) h ∙ mod-mul-mod (a * b * Rn_inv) Rn_inv n ∙ ap (λ x. x % n) e ∙ mul-mod (a * Rn_inv) (b * Rn_inv) n
+
+-- A difference modulo n stands for the difference of what a and b stand for.
+pub neval-sub : (o a b : ℕ) → b < n → o ≡ (a + n - b) % n → o * Rn_inv % n ≡ nsub (a * Rn_inv % n) (b * Rn_inv % n)
+neval-sub o a b hb h = omega
+
+-- Six rounds of Montgomery multiplication, each adding a word of a times b and a multiple of
+-- n, then dividing by 2^64, and a reduction modulo n: the result is a · b · R⁻¹ mod n.
+pub mont-compose-n : {a b x6 x1 x2 x3 x4 x5 r1 r2 r3 r4 r5 r6 o : ℕ}
+    → a ≡ x6 + 2 ^ 64 * x1 + 2 ^ 128 * x2 + 2 ^ 192 * x3 + 2 ^ 256 * x4 + 2 ^ 320 * x5
+    → (m : ℕ) × (2 ^ 64 * r1 ≡ x6 * b + m * n)
+    → (m : ℕ) × (2 ^ 64 * r2 ≡ r1 + x1 * b + m * n)
+    → (m : ℕ) × (2 ^ 64 * r3 ≡ r2 + x2 * b + m * n)
+    → (m : ℕ) × (2 ^ 64 * r4 ≡ r3 + x3 * b + m * n)
+    → (m : ℕ) × (2 ^ 64 * r5 ≡ r4 + x4 * b + m * n)
+    → (m : ℕ) × (2 ^ 64 * r6 ≡ r5 + x5 * b + m * n)
+    → o ≡ r6 % n → o ≡ a * b * Rn_inv % n
+mont-compose-n {a} {b} {x6} {x1} {x2} {x3} {x4} {x5} {r1} {r2} {r3} {r4} {r5} {r6} {o} ha s1 s2 s3 s4 s5 s6 ho =
+    let ab : a * b ≡ x6 * b + 2 ^ 64 * (x1 * b) + 2 ^ 128 * (x2 * b) + 2 ^ 192 * (x3 * b) + 2 ^ 256 * (x4 * b) + 2 ^ 320 * (x5 * b) =
+        rw ha omega in
+    let total : 2 ^ 384 * r6 ≡ a * b + (s1.0 + 2 ^ 64 * s2.0 + 2 ^ 128 * s3.0 + 2 ^ 192 * s4.0 + 2 ^ 256 * s5.0 + 2 ^ 320 * s6.0) * n =
+        omega only (ab, s1.1, s2.1, s3.1, s4.1, s5.1, s6.1) in
+    let red : r6 % n ≡ a * b * Rn_inv % n = reduce-R-n (a * b) _ r6 total in
+    ho ∙ red
+  where
+    -- That 2^384 · Rn_inv mod n is 1 is checked here, by omega.
+    reduce-R-n : (X M r : ℕ) → 2 ^ 384 * r ≡ X + M * n → r % n ≡ X * Rn_inv % n
+    reduce-R-n X M r h = omega only (h)
+
+-- fiat's mask for the subtraction: 0 if there was no borrow, all ones if there was. Anded
+-- with a word, it gives 0 or the word.
+pub mask-and : (b m c : ℕ) → b ≤ 1 → m ≡ cond (eqb b 0) 0 (2 ^ 64 - 1) → c < 2 ^ 64 → bit_and m c ≡ b * c
+mask-and b m c hb em hc = by (eqb b 0) refl
+  where
+    by : (t : Bool) → eqb b 0 ≡ t → bit_and m c ≡ b * c
+    by true e =
+        let b0 : b ≡ 0 = grind in
+        let m0 : m ≡ 0 = rw e at em in
+        rw (m0, b0, zero-bit_and) omega
+    by false e =
+        let b1 : b ≡ 1 = grind in
+        let m1 : m ≡ 2 ^ 64 - 1 = rw e at em in
+        rw (m1, b1) (bit_and_comm (2 ^ 64 - 1) c ∙ bit_and-two-pow-sub-one 64 c ∙ omega hc)
+
+pub mask-value : (b m : ℕ) → b ≤ 1 → m ≡ cond (eqb b 0) 0 (2 ^ 64 - 1) → m ≡ b * (2 ^ 64 - 1)
+mask-value b m hb em = by (eqb b 0) refl
+  where
+    by : (t : Bool) → eqb b 0 ≡ t → m ≡ b * (2 ^ 64 - 1)
+    by true e =
+        let b0 : b ≡ 0 = grind in
+        let m0 : m ≡ 0 = rw e at em in
+        omega (b0, m0)
+    by false e =
+        let b1 : b ≡ 1 = grind in
+        let m1 : m ≡ 2 ^ 64 - 1 = rw e at em in
+        omega (b1, m1)
+
+-- Bit s of x + 2^64 H, for s below 64, is bit s of x: 2 divides 2^64 / 2^s.
+low-bit : (x H s : ℕ) → s < 64 → (x + 2 ^ 64 * H) / 2 ^ s % 2 ≡ x / 2 ^ s % 2
+low-bit x H s hs =
+    let S = 2 ^ s in
+    let T = 2 ^ (63 - s) in
+    let ex : s + (1 + (63 - s)) ≡ 64 = omega in
+    let e : 2 ^ 64 ≡ S * (2 * T) = ap (λ k. 2 ^ k) (sym ex) ∙ pow-add 2 s (1 + (63 - s)) ∙ ap (λ u. S * u) (pow-add 2 1 (63 - s)) in
+    let split : x + 2 ^ 64 * H ≡ x + S * (2 * T * H) = rw e omega in
+    let d : (x + S * (2 * T * H)) / S ≡ x / S + 2 * T * H = add-mul-div_left x (2 * T * H) {y = S} (two-pow-pos s) in
+    ap (λ v. v / S % 2) split ∙ ap (λ v. v % 2) d ∙ omega
+
+-- Word j of six, and the words above it: E / 2^(64 j) is word j plus 2^64 times those above,
+-- so bit s of it is bit s of word j.
+word-bit : (j : ℕ) (k0 k1 k2 k3 k4 k5 w s : ℕ) → k0 < 2 ^ 64 → k1 < 2 ^ 64 → k2 < 2 ^ 64 → k3 < 2 ^ 64
+    → k4 < 2 ^ 64 → s < 64 → get_elem? (k0 ∷ k1 ∷ k2 ∷ k3 ∷ k4 ∷ k5 ∷ []) j ≡ some w
+    → (k0 + 2 ^ 64 * k1 + 2 ^ 128 * k2 + 2 ^ 192 * k3 + 2 ^ 256 * k4 + 2 ^ 320 * k5) / 2 ^ (64 * j) / 2 ^ s % 2 ≡ w / 2 ^ s % 2
+word-bit zero k0 k1 k2 k3 k4 k5 w s b0 b1 b2 b3 b4 hs hw =
+    let q : w ≡ k0 = sym (cc hw) in
+    let e : (k0 + 2 ^ 64 * k1 + 2 ^ 128 * k2 + 2 ^ 192 * k3 + 2 ^ 256 * k4 + 2 ^ 320 * k5) / 2 ^ (64 * 0) ≡ k0 + 2 ^ 64 * (k1 + 2 ^ 64 * k2 + 2 ^ 128 * k3 + 2 ^ 192 * k4 + 2 ^ 256 * k5) = omega in
+    rw (e, q) (low-bit k0 (k1 + 2 ^ 64 * k2 + 2 ^ 128 * k3 + 2 ^ 192 * k4 + 2 ^ 256 * k5) s hs)
+word-bit (suc zero) k0 k1 k2 k3 k4 k5 w s b0 b1 b2 b3 b4 hs hw =
+    let q : w ≡ k1 = sym (cc hw) in
+    let e : (k0 + 2 ^ 64 * k1 + 2 ^ 128 * k2 + 2 ^ 192 * k3 + 2 ^ 256 * k4 + 2 ^ 320 * k5) / 2 ^ (64 * 1) ≡ k1 + 2 ^ 64 * (k2 + 2 ^ 64 * k3 + 2 ^ 128 * k4 + 2 ^ 192 * k5) = omega in
+    rw (e, q) (low-bit k1 (k2 + 2 ^ 64 * k3 + 2 ^ 128 * k4 + 2 ^ 192 * k5) s hs)
+word-bit (suc (suc zero)) k0 k1 k2 k3 k4 k5 w s b0 b1 b2 b3 b4 hs hw =
+    let q : w ≡ k2 = sym (cc hw) in
+    let e : (k0 + 2 ^ 64 * k1 + 2 ^ 128 * k2 + 2 ^ 192 * k3 + 2 ^ 256 * k4 + 2 ^ 320 * k5) / 2 ^ (64 * 2) ≡ k2 + 2 ^ 64 * (k3 + 2 ^ 64 * k4 + 2 ^ 128 * k5) = omega in
+    rw (e, q) (low-bit k2 (k3 + 2 ^ 64 * k4 + 2 ^ 128 * k5) s hs)
+word-bit (suc (suc (suc zero))) k0 k1 k2 k3 k4 k5 w s b0 b1 b2 b3 b4 hs hw =
+    let q : w ≡ k3 = sym (cc hw) in
+    let e : (k0 + 2 ^ 64 * k1 + 2 ^ 128 * k2 + 2 ^ 192 * k3 + 2 ^ 256 * k4 + 2 ^ 320 * k5) / 2 ^ (64 * 3) ≡ k3 + 2 ^ 64 * (k4 + 2 ^ 64 * k5) = omega in
+    rw (e, q) (low-bit k3 (k4 + 2 ^ 64 * k5) s hs)
+word-bit (suc (suc (suc (suc zero)))) k0 k1 k2 k3 k4 k5 w s b0 b1 b2 b3 b4 hs hw =
+    let q : w ≡ k4 = sym (cc hw) in
+    let e : (k0 + 2 ^ 64 * k1 + 2 ^ 128 * k2 + 2 ^ 192 * k3 + 2 ^ 256 * k4 + 2 ^ 320 * k5) / 2 ^ (64 * 4) ≡ k4 + 2 ^ 64 * (k5) = omega in
+    rw (e, q) (low-bit k4 (k5) s hs)
+word-bit (suc (suc (suc (suc (suc zero))))) k0 k1 k2 k3 k4 k5 w s b0 b1 b2 b3 b4 hs hw =
+    let q : w ≡ k5 = sym (cc hw) in
+    let e : (k0 + 2 ^ 64 * k1 + 2 ^ 128 * k2 + 2 ^ 192 * k3 + 2 ^ 256 * k4 + 2 ^ 320 * k5) / 2 ^ (64 * 5) ≡ k5 + 2 ^ 64 * (0) = omega in
+    rw (e, q) (low-bit k5 (0) s hs)
+word-bit (suc (suc (suc (suc (suc (suc j)))))) k0 k1 k2 k3 k4 k5 w s b0 b1 b2 b3 b4 hs hw = absurd (cc hw)
+
+-- Bit i of six words, read from the one word that holds it: bit i % 64 of word i / 64.
+pub bit-of : (k : List ℕ) (k0 k1 k2 k3 k4 k5 i w : ℕ) → k ≡ k0 ∷ k1 ∷ k2 ∷ k3 ∷ k4 ∷ k5 ∷ []
+    → k0 < 2 ^ 64 → k1 < 2 ^ 64 → k2 < 2 ^ 64 → k3 < 2 ^ 64 → k4 < 2 ^ 64 → i < 384 → get_elem? k (i / 64) ≡ some w
+    → bit_and (w / 2 ^ (i % 64)) 1 ≡ (k0 + 2 ^ 64 * k1 + 2 ^ 128 * k2 + 2 ^ 192 * k3 + 2 ^ 256 * k4 + 2 ^ 320 * k5) / 2 ^ i % 2
+bit-of k k0 k1 k2 k3 k4 k5 i w hk b0 b1 b2 b3 b4 hi hw =
+    let s = i % 64 in
+    let j = i / 64 in
+    let E = k0 + 2 ^ 64 * k1 + 2 ^ 128 * k2 + 2 ^ 192 * k3 + 2 ^ 256 * k4 + 2 ^ 320 * k5 in
+    let mask : bit_and (w / 2 ^ s) 1 ≡ w / 2 ^ s % 2 = bit_and-two-pow-sub-one 1 (w / 2 ^ s) in
+    let split : 2 ^ i ≡ 2 ^ (64 * j) * 2 ^ s = ap (λ t. 2 ^ t) omega ∙ pow-add 2 (64 * j) s in
+    let div : E / 2 ^ i ≡ E / 2 ^ (64 * j) / 2 ^ s =
+        ap (λ d. E / d) split ∙ sym (div-div-eq-div-mul E (2 ^ (64 * j)) (2 ^ s)) in
+    let w-b = word-bit j k0 k1 k2 k3 k4 k5 w s b0 b1 b2 b3 b4 omega (rw hk at hw) in
+    mask ∙ sym (ap (λ v. v % 2) div ∙ w-b)
+
+-- The exponent's bits from the top: E / 2^i is twice E / 2^(i + 1), plus bit i of E.
+pub halve : (E i : ℕ) → E / 2 ^ i ≡ E / 2 ^ (i + 1) * 2 + E / 2 ^ i % 2
+halve E i =
+    let p2 : 2 ^ (i + 1) ≡ 2 ^ i * 2 = pow-add 2 i 1 in
+    let d : E / 2 ^ (i + 1) ≡ E / 2 ^ i / 2 = ap (λ t. E / t) p2 ∙ sym (div-div-eq-div-mul E (2 ^ i) 2) in
+    rw d omega

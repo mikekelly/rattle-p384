@@ -1,21 +1,28 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.p384.crate.given use field-square_times-given, scalar-scalar_mul-given
-from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.p384.crate.given use fiatn-invert-given, field-square_times-given, scalar-scalar_mul-given
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from native.Bool use leb, ltb
 from native.List use get_or, length, take
 from std.Bool use cond, ◌&&◌
 from std.List use map
 from std.Path use ◌≡◌
-from Rattle.p384.specs.Field use eval, feval
+from Rattle.p384.specs.Field use eval, feval, neval
 from Rattle.p384.specs.Rcb use all_in_range3, feval3, in_range3, rcb_doubles, rcb_table, rcb_table_upto, rcb_window_mul, rcb_windows
-from Rattle.p384spec.specs.P384 use p
+from Rattle.p384spec.specs.P384 use n, p
 
 -- Each squaring keeps the words below p, and doubles the exponent.
 abbrev pub field-square_times {𝓁} : field-square_times-given {𝓁, _}
 field-square_times = record {
   loop-_i = λ now. (eval now.o.old < p) × (feval now.o.old ≡ feval now.args.inp.now ^ (2 ^ (now._i + 1)) % p);
+}
+
+-- The inversion modulo n: after j squarings, with a multiplication for each bit of n − 2 that
+-- was 1, the accumulator stands for x to the power of the top j bits of n − 2.
+abbrev pub fiatn-invert {𝓁} : fiatn-invert-given {𝓁, _}
+fiatn-invert = record {
+  loop-j = λ now. (eval now.acc < n) × (neval now.acc ≡ neval now.args.x.now ^ ((n - 2) / 2 ^ (384 - now.j)) % n);
 }
 
 -- The table: entries 1 to j − 1 are computed, all are in range. The windows: after window i,

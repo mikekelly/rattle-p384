@@ -1,0 +1,208 @@
+from RattleGenerated.Prelude use ThisTarget
+mod FiatN ⦃this_target : ThisTarget⦄ where
+
+-- The functions of src/fiatn.rt, arithmetic modulo n. The rounds of fiat_p384_scalar_mul are
+-- proved as Fiat.antt proves fiat_p384_mul's, with n for p.
+
+from Rattle.p384.crate.needs use
+    fiatn-mul_round0-returns-goal, fiatn-mul_round-returns-goal, fiatn-mul_round-returns-clause-bound-goal,
+    fiatn-mul-returns-goal, fiatn-sub-returns-clause-difference-goal, fiatn-sub-returns-goal,
+    fiatn-exponent_bit-returns-goal, fiatn-invert-loop-j-preserved-goal, fiatn-invert-returns-goal
+from Rattle.p384.crate.proofs.Mont use add7, eval-of, eval7-of, row
+from Rattle.p384.crate.proofs.MontN use bit-of, halve, low-zero-n, mask-and, mask-value, mont-compose-n, neval-mul, neval-sub
+from Prim.Native.Nat use bit_and, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Nat use mul-le-mul
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.p384.specs.Field use Rn_inv, eval, eval7, neval
+from Rattle.p384spec.specs.ModN use nmul
+from Rattle.p384spec.specs.Lemmas.PowN use mul-claim, mul-pow, npow-pow, pow-one
+from Rattle.p384spec.specs.P384 use n
+
+pub fiatn-mul_round0-returns {𝓁} : fiatn-mul_round0-returns-goal {𝓁}
+fiatn-mul_round0-returns known =
+    let B = eval-of known.args.arg2.now known.element-arg2-6.is known.element-arg2-5.is known.element-arg2-4.is
+      known.element-arg2-3.is known.element-arg2-2.is known.element-arg2.is in
+    let R = row known.mulx_u64-x17.ensures.product known.mulx_u64-x15.ensures.product known.mulx_u64-x13.ensures.product
+      known.mulx_u64-x11.ensures.product known.mulx_u64-x9.ensures.product known.mulx_u64-x7.ensures.product
+      known.addcarryx_u64-x19.ensures.sum known.addcarryx_u64-x21.ensures.sum known.addcarryx_u64-x23.ensures.sum
+      known.addcarryx_u64-x25.ensures.sum known.addcarryx_u64-x27.ensures.sum known.x29.is
+      ∙ ap (λ s. known.args.x6 * s) (sym B) in
+    let M = row known.mulx_u64-x42.ensures.product known.mulx_u64-x40.ensures.product known.mulx_u64-x38.ensures.product
+      known.mulx_u64-x36.ensures.product known.mulx_u64-x34.ensures.product known.mulx_u64-x32.ensures.product
+      known.addcarryx_u64-x44.ensures.sum known.addcarryx_u64-x46.ensures.sum known.addcarryx_u64-x48.ensures.sum
+      known.addcarryx_u64-x50.ensures.sum known.addcarryx_u64-x52.ensures.sum known.x54.is in
+    let S = add7 known.addcarryx_u64-x55.ensures.sum known.addcarryx_u64-x57.ensures.sum known.addcarryx_u64-x59.ensures.sum
+      known.addcarryx_u64-x61.ensures.sum known.addcarryx_u64-x63.ensures.sum known.addcarryx_u64-x65.ensures.sum
+      known.addcarryx_u64-x67.ensures.sum in
+    let Z = low-zero-n known.mulx_u64-x30.ensures.product known.mulx_u64-x42.ensures.product
+      known.addcarryx_u64-x55.ensures.sum known.addcarryx_u64-x55.range-field-0 in
+    (known.mulx_u64-x30.result.0, omega only (R, M, S, Z))
+
+-- The round's equation, from its facts: 2^64 times the result is acc + x2 · arg2 + m · n.
+pub fiatn-mul_round-returns {𝓁} : fiatn-mul_round-returns-goal {𝓁}
+fiatn-mul_round-returns known =
+    let B = eval-of known.args.arg2.now known.element-arg2-6.is known.element-arg2-5.is known.element-arg2-4.is
+      known.element-arg2-3.is known.element-arg2-2.is known.element-arg2.is in
+    let A = eval7-of known.args.acc.now known.element-acc.is known.element-acc-2.is known.element-acc-3.is
+      known.element-acc-4.is known.element-acc-5.is known.element-acc-6.is known.element-acc-7.is in
+    let R = row known.mulx_u64-x156.ensures.product known.mulx_u64-x154.ensures.product known.mulx_u64-x152.ensures.product
+      known.mulx_u64-x150.ensures.product known.mulx_u64-x148.ensures.product known.mulx_u64-x146.ensures.product
+      known.addcarryx_u64-x158.ensures.sum known.addcarryx_u64-x160.ensures.sum known.addcarryx_u64-x162.ensures.sum
+      known.addcarryx_u64-x164.ensures.sum known.addcarryx_u64-x166.ensures.sum known.x168.is
+      ∙ ap (λ s. known.args.x2 * s) (sym B) in
+    let S1 = add7 known.addcarryx_u64-x169.ensures.sum known.addcarryx_u64-x171.ensures.sum known.addcarryx_u64-x173.ensures.sum
+      known.addcarryx_u64-x175.ensures.sum known.addcarryx_u64-x177.ensures.sum known.addcarryx_u64-x179.ensures.sum
+      known.addcarryx_u64-x181.ensures.sum in
+    let M = row known.mulx_u64-x195.ensures.product known.mulx_u64-x193.ensures.product known.mulx_u64-x191.ensures.product
+      known.mulx_u64-x189.ensures.product known.mulx_u64-x187.ensures.product known.mulx_u64-x185.ensures.product
+      known.addcarryx_u64-x197.ensures.sum known.addcarryx_u64-x199.ensures.sum known.addcarryx_u64-x201.ensures.sum
+      known.addcarryx_u64-x203.ensures.sum known.addcarryx_u64-x205.ensures.sum known.x207.is in
+    let S2 = add7 known.addcarryx_u64-x208.ensures.sum known.addcarryx_u64-x210.ensures.sum known.addcarryx_u64-x212.ensures.sum
+      known.addcarryx_u64-x214.ensures.sum known.addcarryx_u64-x216.ensures.sum known.addcarryx_u64-x218.ensures.sum
+      known.addcarryx_u64-x220.ensures.sum in
+    let Z = low-zero-n known.mulx_u64-x183.ensures.product known.mulx_u64-x195.ensures.product
+      known.addcarryx_u64-x208.ensures.sum known.addcarryx_u64-x208.range-field-0 in
+    (known.mulx_u64-x183.result.0, omega only (A, R, S1, M, S2, Z, known.x222.is))
+
+-- The bound: (2n − 1) + (2^64 − 1)(n − 1) + (2^64 − 1) n is below 2^64 · 2n.
+pub fiatn-mul_round-returns-clause-bound {𝓁} : fiatn-mul_round-returns-clause-bound-goal {𝓁}
+fiatn-mul_round-returns-clause-bound known =
+    let B = eval-of known.args.arg2.now known.element-arg2-6.is known.element-arg2-5.is known.element-arg2-4.is
+      known.element-arg2-3.is known.element-arg2-2.is known.element-arg2.is in
+    let A = eval7-of known.args.acc.now known.element-acc.is known.element-acc-2.is known.element-acc-3.is
+      known.element-acc-4.is known.element-acc-5.is known.element-acc-6.is known.element-acc-7.is in
+    let R = row known.mulx_u64-x156.ensures.product known.mulx_u64-x154.ensures.product known.mulx_u64-x152.ensures.product
+      known.mulx_u64-x150.ensures.product known.mulx_u64-x148.ensures.product known.mulx_u64-x146.ensures.product
+      known.addcarryx_u64-x158.ensures.sum known.addcarryx_u64-x160.ensures.sum known.addcarryx_u64-x162.ensures.sum
+      known.addcarryx_u64-x164.ensures.sum known.addcarryx_u64-x166.ensures.sum known.x168.is
+      ∙ ap (λ s. known.args.x2 * s) (sym B) in
+    let S1 = add7 known.addcarryx_u64-x169.ensures.sum known.addcarryx_u64-x171.ensures.sum known.addcarryx_u64-x173.ensures.sum
+      known.addcarryx_u64-x175.ensures.sum known.addcarryx_u64-x177.ensures.sum known.addcarryx_u64-x179.ensures.sum
+      known.addcarryx_u64-x181.ensures.sum in
+    let M = row known.mulx_u64-x195.ensures.product known.mulx_u64-x193.ensures.product known.mulx_u64-x191.ensures.product
+      known.mulx_u64-x189.ensures.product known.mulx_u64-x187.ensures.product known.mulx_u64-x185.ensures.product
+      known.addcarryx_u64-x197.ensures.sum known.addcarryx_u64-x199.ensures.sum known.addcarryx_u64-x201.ensures.sum
+      known.addcarryx_u64-x203.ensures.sum known.addcarryx_u64-x205.ensures.sum known.x207.is in
+    let S2 = add7 known.addcarryx_u64-x208.ensures.sum known.addcarryx_u64-x210.ensures.sum known.addcarryx_u64-x212.ensures.sum
+      known.addcarryx_u64-x214.ensures.sum known.addcarryx_u64-x216.ensures.sum known.addcarryx_u64-x218.ensures.sum
+      known.addcarryx_u64-x220.ensures.sum in
+    let Z = low-zero-n known.mulx_u64-x183.ensures.product known.mulx_u64-x195.ensures.product
+      known.addcarryx_u64-x208.ensures.sum known.addcarryx_u64-x208.range-field-0 in
+    let x2 = known.args.x2 in
+    let m = known.mulx_u64-x183.result.0 in
+    let hx : x2 ≤ 2 ^ 64 - 1 = omega only (known.ranges.x2) in
+    let hb : eval known.args.arg2.now ≤ n - 1 = omega only (known.requires.arg2_range) in
+    let prod : x2 * eval known.args.arg2.now ≤ (2 ^ 64 - 1) * (n - 1) = mul-le-mul hx hb in
+    let hm : m < 2 ^ 64 = known.mulx_u64-x183.range-field-0 in
+    omega only (A, R, S1, M, S2, Z, known.x222.is, prod, hm, known.requires.acc_bound)
+
+-- The integer modulo n that the product stands for: the rounds compose to a · b · R⁻¹ mod n,
+-- then neval-mul.
+pub fiatn-mul-returns {𝓁} : fiatn-mul-returns-goal {𝓁}
+fiatn-mul-returns known =
+    let A = eval-of known.args.arg1.now known.element-arg1-6.is known.element-arg1.is known.element-arg1-2.is
+      known.element-arg1-3.is known.element-arg1-4.is known.element-arg1-5.is in
+    let mont : eval known.args.out1.new ≡ eval known.args.arg1.now * eval known.args.arg2.now * Rn_inv % n =
+        mont-compose-n A known.mul_round0-r1.ensures.value known.mul_round-r2.ensures.value known.mul_round-r3.ensures.value
+          known.mul_round-r4.ensures.value known.mul_round-r5.ensures.value known.mul_round-r6.ensures.value
+          (ap eval known.end-out1 ∙ known.reduce-out1.ensures.value) in
+    neval-mul _ _ _ mont
+
+-- fiat's subtraction modulo n: the words of arg1 − arg2 with a borrow b, then b · n added back
+-- (the mask anded with n's words gives b times each), the last carry dropped.
+pub fiatn-sub-returns-clause-difference {𝓁} : fiatn-sub-returns-clause-difference-goal {𝓁}
+fiatn-sub-returns-clause-difference known =
+    let A = eval-of known.args.arg1.now known.element-arg1.is known.element-arg1-2.is known.element-arg1-3.is
+      known.element-arg1-4.is known.element-arg1-5.is known.element-arg1-6.is in
+    let B = eval-of known.args.arg2.now known.element-arg2.is known.element-arg2-2.is known.element-arg2-3.is
+      known.element-arg2-4.is known.element-arg2-5.is known.element-arg2-6.is in
+    let b = known.subborrowx_u64-x11.result.1 in
+    let hb = known.subborrowx_u64-x11.ensures.borrow in
+    let em = known.cmovznz_u64-x13.ensures.value in
+    let k0 = mask-and b _ 0xecec196accc52973 hb em omega in
+    let k1 = mask-and b _ 0x581a0db248b0a77a hb em omega in
+    let k2 = mask-and b _ 0xc7634d81f4372ddf hb em omega in
+    let mv = mask-value b _ hb em in
+    rw known.end-out1 (omega only (A, B, k0, k1, k2, mv, known.requires.arg1_range, known.requires.arg2_range,
+      known.subborrowx_u64-x1.ensures.difference, known.subborrowx_u64-x3.ensures.difference,
+      known.subborrowx_u64-x5.ensures.difference, known.subborrowx_u64-x7.ensures.difference,
+      known.subborrowx_u64-x9.ensures.difference, known.subborrowx_u64-x11.ensures.difference,
+      known.subborrowx_u64-x1.range-field-0, known.subborrowx_u64-x3.range-field-0, known.subborrowx_u64-x5.range-field-0,
+      known.subborrowx_u64-x7.range-field-0, known.subborrowx_u64-x9.range-field-0, known.subborrowx_u64-x11.range-field-0,
+      known.addcarryx_u64-x14.ensures.sum, known.addcarryx_u64-x16.ensures.sum, known.addcarryx_u64-x18.ensures.sum,
+      known.addcarryx_u64-x20.ensures.sum, known.addcarryx_u64-x22.ensures.sum, known.addcarryx_u64-x24.ensures.sum,
+      known.addcarryx_u64-x14.range-field-0, known.addcarryx_u64-x16.range-field-0, known.addcarryx_u64-x18.range-field-0,
+      known.addcarryx_u64-x20.range-field-0, known.addcarryx_u64-x22.range-field-0, known.addcarryx_u64-x24.range-field-0,
+      known.addcarryx_u64-x24.ensures.carry, hb))
+
+-- The same equation, then neval-sub: the integer modulo n that the difference stands for.
+pub fiatn-sub-returns {𝓁} : fiatn-sub-returns-goal {𝓁}
+fiatn-sub-returns known =
+    let A = eval-of known.args.arg1.now known.element-arg1.is known.element-arg1-2.is known.element-arg1-3.is
+      known.element-arg1-4.is known.element-arg1-5.is known.element-arg1-6.is in
+    let B = eval-of known.args.arg2.now known.element-arg2.is known.element-arg2-2.is known.element-arg2-3.is
+      known.element-arg2-4.is known.element-arg2-5.is known.element-arg2-6.is in
+    let b = known.subborrowx_u64-x11.result.1 in
+    let hb = known.subborrowx_u64-x11.ensures.borrow in
+    let em = known.cmovznz_u64-x13.ensures.value in
+    let k0 = mask-and b _ 0xecec196accc52973 hb em omega in
+    let k1 = mask-and b _ 0x581a0db248b0a77a hb em omega in
+    let k2 = mask-and b _ 0xc7634d81f4372ddf hb em omega in
+    let mv = mask-value b _ hb em in
+    let diff : eval known.args.out1.new ≡ (eval known.args.arg1.now + n - eval known.args.arg2.now) % n =
+      rw known.end-out1 (omega only (A, B, k0, k1, k2, mv, known.requires.arg1_range, known.requires.arg2_range,
+      known.subborrowx_u64-x1.ensures.difference, known.subborrowx_u64-x3.ensures.difference,
+      known.subborrowx_u64-x5.ensures.difference, known.subborrowx_u64-x7.ensures.difference,
+      known.subborrowx_u64-x9.ensures.difference, known.subborrowx_u64-x11.ensures.difference,
+      known.subborrowx_u64-x1.range-field-0, known.subborrowx_u64-x3.range-field-0, known.subborrowx_u64-x5.range-field-0,
+      known.subborrowx_u64-x7.range-field-0, known.subborrowx_u64-x9.range-field-0, known.subborrowx_u64-x11.range-field-0,
+      known.addcarryx_u64-x14.ensures.sum, known.addcarryx_u64-x16.ensures.sum, known.addcarryx_u64-x18.ensures.sum,
+      known.addcarryx_u64-x20.ensures.sum, known.addcarryx_u64-x22.ensures.sum, known.addcarryx_u64-x24.ensures.sum,
+      known.addcarryx_u64-x14.range-field-0, known.addcarryx_u64-x16.range-field-0, known.addcarryx_u64-x18.range-field-0,
+      known.addcarryx_u64-x20.range-field-0, known.addcarryx_u64-x22.range-field-0, known.addcarryx_u64-x24.range-field-0,
+      known.addcarryx_u64-x24.ensures.carry, hb)) in
+    neval-sub _ _ _ known.requires.arg2_range diff
+
+-- Bit i of the constant's words is bit i of n − 2, which the words stand for.
+pub fiatn-exponent_bit-returns {𝓁} : fiatn-exponent_bit-returns-goal {𝓁}
+fiatn-exponent_bit-returns known =
+    bit-of _ 0xecec196accc52971 0x581a0db248b0a77a 0xc7634d81f4372ddf 0xffffffffffffffff 0xffffffffffffffff 0xffffffffffffffff
+      known.args.i _ refl omega omega omega omega omega known.requires known.element-value.is
+
+-- One turn of the inversion's loop, for bit i = 383 − j: with q = (n − 2) / 2^(i + 1), the
+-- square stands for y^(2q), and the product with x, when bit i of n − 2 is 1, for y^(2q + 1);
+-- either way y^((n − 2) / 2^i).
+pub fiatn-invert-loop-j-preserved {𝓁} : fiatn-invert-loop-j-preserved-goal {𝓁}
+fiatn-invert-loop-j-preserved known =
+    let j = known.loop-j.j in
+    let i = 383 - j in
+    let y = neval known.args.x.now in
+    let E = n - 2 in
+    let q = E / 2 ^ (i + 1) in
+    let up : 384 - j ≡ i + 1 = omega (known.loop-j-test.is) in
+    let next2 : 384 - (j + 1) % 2 ^ 64 ≡ i = omega (known.loop-j-test.is) in
+    let next = ap (λ s. 384 - (j + 1) % s) known.wide_words.address_space ∙ next2 in
+    let a : neval known.loop-j.acc ≡ y ^ q % n = known.loop-j.invariant.1 ∙ ap (λ k. y ^ (E / 2 ^ k) % n) up in
+    let sq : neval known.borrow-square.new ≡ y ^ (q + q) % n =
+        known.square.ensures.value ∙ ap (λ z. nmul z z) a ∙ mul-pow y q q in
+    let h : E / 2 ^ i ≡ q * 2 + E / 2 ^ i % 2 = halve E i in
+    let bit = known.exponent_bit.ensures.value in
+    elim known.if-exponent_bit-eq1.branch [
+      inl way ↦
+        let b1 : E / 2 ^ i % 2 ≡ 1 = sym bit ∙ way.if-exponent_bit-eq1.is in
+        let m : neval way.borrow-mul.new ≡ y ^ (q + q + 1) % n =
+            mul-claim y (q + q) 1 _ _ _ sq (pow-one (eval known.args.x.now * Rn_inv)) way.mul.ensures.value in
+        (rw way.acc-is way.mul.ensures.range, rw (way.acc-is, next) (m ∙ ap (λ k. y ^ k % n) (omega (h, b1))))
+    | inr way ↦
+        let b0 : E / 2 ^ i % 2 ≡ 0 = omega (bit, way.if-exponent_bit-eq1.is) in
+        (rw way.acc-is known.square.ensures.range, rw (way.acc-is, next) (sq ∙ ap (λ k. y ^ k % n) (omega (h, b0))))
+    ]
+
+-- After 384 turns, the exponent is n − 2: x^(n − 2), the twin's ninv.
+pub fiatn-invert-returns {𝓁} : fiatn-invert-returns-goal {𝓁}
+fiatn-invert-returns known =
+    let y = neval known.args.x.now in
+    let j0 : 384 - known.loop-j.j ≡ 0 = omega (known.loop-j-test.is, known.loop-j.is-between) in
+    let e : (n - 2) / 2 ^ (384 - known.loop-j.j) ≡ n - 2 = rw j0 refl in
+    rw known.end-out (known.loop-j.invariant.1 ∙ ap (λ k. y ^ k % n) e ∙ sym (npow-pow y (n - 2)))

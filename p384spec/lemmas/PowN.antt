@@ -1,0 +1,67 @@
+-- Powers modulo n: the twin's `npow` is x^e % n, and the laws of exponents that the proof of
+-- the code's inversion modulo n uses. Pow.antt's lemmas for p, restated for n; those that do not
+-- name the modulus (pow-mul, pow-mod, sq) are Pow.antt's.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Nat use mod-mod, mul-mod, mul-mod-mod, one-mul, pow-add, pow-suc, pow-zero
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.p384spec.specs.P384 use n
+from Rattle.p384spec.specs.ModN use nmul, npow, npow_
+from Rattle.p384spec.specs.Lemmas.Pow use pow-mod, pow-mul, sq
+
+-- Products and powers of powers, modulo n.
+pub mul-pow : (y a b : ℕ) → (y ^ a % n) * (y ^ b % n) % n ≡ y ^ (a + b) % n
+mul-pow y a b = sym (mul-mod (y ^ a) (y ^ b) n) ∙ ap (λ z. z % n) (sym (pow-add y a b))
+
+pub pow-pow : (y a k : ℕ) → (y ^ a % n) ^ k % n ≡ y ^ (a * k) % n
+pow-pow y a k = pow-mod (y ^ a) k n ∙ ap (λ z. z % n) (pow-mul y a k)
+
+-- (nmul a a)^(b/2), modulo n, is a^(2 (b/2)).
+squares : (a b : ℕ) → nmul a a ^ (b / 2) % n ≡ a ^ (2 * (b / 2)) % n
+squares a b = pow-mod (a * a) (b / 2) n ∙ ap (λ s. s ^ (b / 2) % n) (sq a) ∙ ap (λ z. z % n) (pow-mul a 2 (b / 2))
+
+-- One step of npow_, given what the next step computes.
+pow-step : (k a b : ℕ) → npow_ k (nmul a a) (b / 2) ≡ nmul a a ^ (b / 2) % n
+    → npow_ (suc k) a b ≡ a ^ b % n
+pow-step k a b ih = by_zero (eqb b 0) refl
+  where
+    by_zero : (z : Bool) → eqb b 0 ≡ z → npow_ (suc k) a b ≡ a ^ b % n
+    by_zero true e =
+        let b0 : b ≡ 0 = grind in
+        rw (e, b0, pow-zero) refl
+    by_zero false e = by_parity (eqb (b % 2) 0) refl
+      where
+        by_parity : (z : Bool) → eqb (b % 2) 0 ≡ z → npow_ (suc k) a b ≡ a ^ b % n
+        by_parity true o =
+            let even : 2 * (b / 2) ≡ b = grind in
+            rw (e, o) (ih ∙ squares a b ∙ ap (λ j. a ^ j % n) even)
+        by_parity false o =
+            let odd : 1 + 2 * (b / 2) ≡ b = grind in
+            let h = 2 * (b / 2) in
+            let one : a ^ 1 ≡ a = pow-suc a 0 ∙ ap (λ u. u * a) (pow-zero a) ∙ one-mul a in
+            let up : a * a ^ h ≡ a ^ (1 + h) = sym (pow-add a 1 h ∙ ap (λ u. u * a ^ h) one) in
+            let step : a * (a ^ h % n) % n ≡ a ^ b % n =
+                mul-mod-mod a (a ^ h) n ∙ ap (λ x. x % n) up ∙ ap (λ j. a ^ j % n) odd in
+            rw (e, o) (ap (λ x. a * x % n) (ih ∙ squares a b) ∙ step)
+
+-- Squaring and multiplying, one bit of the exponent at a time, gives the power.
+pub npow_-pow : (k a b : ℕ) → b ≤ k → npow_ k a b ≡ a ^ b % n
+npow_-pow zero a b h =
+    let b0 : b ≡ 0 = omega in
+    rw (b0, pow-zero) refl
+npow_-pow (suc k) a b h = pow-step k a b (npow_-pow k (nmul a a) (b / 2) omega)
+
+-- The twin's npow is the power modulo n.
+pub npow-pow : (x b : ℕ) → npow x b ≡ x ^ b % n
+npow-pow x b = npow_-pow b x b omega
+
+-- A product of powers adds the exponents, modulo n.
+pub mul-claim : (x e1 e2 u v w : ℕ) → u ≡ x ^ e1 % n → v ≡ x ^ e2 % n → w ≡ nmul u v
+    → w ≡ x ^ (e1 + e2) % n
+mul-claim x e1 e2 u v w eu ev ew = ew ∙ ap (λ z. nmul z v) eu ∙ ap (λ z. nmul (x ^ e1 % n) z) ev ∙ mul-pow x e1 e2
+
+-- A reduced number is its own first power.
+pub pow-one : (X : ℕ) → X % n ≡ (X % n) ^ 1 % n
+pow-one X = sym (ap (λ z. z % n) (pow-suc (X % n) 0 ∙ ap (λ u. u * (X % n)) (pow-zero (X % n)) ∙ one-mul (X % n)) ∙ mod-mod X n)

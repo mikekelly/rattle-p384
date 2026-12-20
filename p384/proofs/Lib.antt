@@ -11,6 +11,8 @@ pub mod Mont
 pub mod Masks
 pub mod Tables
 pub mod Fiat
+pub mod MontN
+pub mod FiatN
 pub mod Field
 pub mod Scalar
 pub mod Window
