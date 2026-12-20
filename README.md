@@ -106,7 +106,7 @@ All run on the verified driver, `bazel-bin/cli/p384cli`, and all pass.
   dIUT is QIUT, and the shared secret of dIUT and QCAVS is ZIUT. 50 requests.
 - `tests/wycheproof.py`: every test of Wycheproof's `ecdh_secp384r1_ecpoint_test.json` (790:
   771 valid, 18 invalid, 1 acceptable), each with the outcome that Wycheproof expects. The 16
-  points off the curve (8 with a coordinate of p or more) are rejected by `ecdh`; the empty
+  points off the curve (7 with a coordinate of p or more) are rejected by `ecdh`; the empty
   public key, the compressed point off the curve and the compressed point that Wycheproof marks
   acceptable are answered `invalid` by the driver, since they are not 97 octets (see "The
   driver" below). Private keys, Wycheproof's big-endian integers of up to 49 octets, are given

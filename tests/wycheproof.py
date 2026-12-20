@@ -9,7 +9,7 @@ below 2^384). Expected outcomes:
 
 - "valid" (771 tests): the driver prints Wycheproof's shared secret.
 - "invalid" (18 tests): the driver prints `invalid`. 16 points not on the curve, among them
-  8 with a coordinate of p or more; an empty public key; and a compressed point that is not
+  7 with a coordinate of p or more; an empty public key; and a compressed point that is not
   on the curve.
 - "acceptable" (1 test): a compressed point, which a library may accept or reject. TLS 1.3
   sends uncompressed points only (RFC 9846 §4.3.8.2), and `ecdh` takes 97 octets, so the
