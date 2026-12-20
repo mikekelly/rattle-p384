@@ -7,9 +7,13 @@
 //!   false, with 48 zeros, if d is not valid, if Q fails validation, or if dQ is the point at
 //!   infinity.
 //!
-//! Each is proved to compute its counterpart in the twin of p384/specs/Ecdh.antt, which is the
-//! P-384 twin (p384spec/specs/P384.antt) with the point arithmetic of the code's formulas. These
-//! two functions are the library's whole interface: the modules that implement them are private.
+//! Each is proved to compute its counterpart in p384/specs/Ecdh.antt: the P-384 twin's
+//! (p384spec/specs/P384.antt), with the scalar multiplication done by the code's formulas, the
+//! complete formulas of Renes, Costello and Batina in projective coordinates. A second clause
+//! states the twin's own answer, given `RcbLaws` (p384/lemmas/Twin.antt): that those formulas
+//! compute the twin's affine group law, which is RCB 2015's theorem and is not proved here.
+//! These two functions are the library's whole interface: the modules that implement them are
+//! private.
 
 #![targets("x86_64-linux")]
 #![total]
