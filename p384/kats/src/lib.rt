@@ -1,0 +1,3 @@
+//! Known answers for `p384`'s specification, as theorems proved by `refl`. This crate has no code.
+
+#![targets("x86_64-linux")]
