@@ -1,0 +1,121 @@
+-- From the code's ECDSA verification to the twin's, given `RcbLaws` (Twin.antt), which is not
+-- proved here.
+--
+-- The code is proved to compute verify_rcb and verify_der_rcb (specs/Ecdsa.antt): the twin's
+-- verify and verify_der with u1 G + u2 Q computed by the RCB window for each product and one
+-- RCB addition, in projective coordinates, then back to affine. This file proves that they are
+-- the twin's verify and verify_der, whose sum is the affine group law's, for every input, given
+-- `RcbLaws`: both windows stand for the twin's (window-good, from G and from a decoded Q), and
+-- so does their RCB sum (add-good); the coordinates then give the twin's point back
+-- (to-affine). Everything else, the hash, the checks of r and s, the arithmetic modulo n and
+-- the DER decoding, is the twin's own on both sides.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, ltb
+from native.List use drop, get_or, length, take
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.p384spec.specs.P384 use Gx, Gy, Point, affine, decode_point, fdiv, finv, fmul, on_curve, os2i, p, valid_scalar
+from Rattle.p384spec.specs.ModN use nmul, ninv
+from Rattle.p384spec.specs.Ecdsa use accept, der_decode, hash_int, raw_signature, sum_of, verify, verify_der, verify_point
+from Rattle.p384.specs.Ecdsa use sum_of_rcb, verify_der_rcb, verify_point_rcb, verify_rcb
+from Rattle.p384.specs.Lemmas.Twin use RcbLaws, good, to-affine, window-good
+
+-- (x, y, 1) stands for (x, y), for x and y below p; G is a point of the curve. As in
+-- Twin.antt, whose copies are private to it.
+fdiv-one : (x : ℕ) → x < p → fdiv x 1 ≡ x
+fdiv-one x h =
+    let one : finv 1 ≡ 1 = refl in
+    ap (fmul x) one ∙ omega h
+
+from-affine : (x y : ℕ) → x < p → y < p → on_curve x y ≡ true → good (x, y, 1) (affine x y)
+from-affine x y hx hy hc = ((hx, hy, omega), (λ e. absurd (cc e), fdiv-one x hx, fdiv-one y hy), (hx, hy, hc))
+
+base-good : good (Gx, Gy, 1) (affine Gx Gy)
+base-good =
+    let c : on_curve Gx Gy ≡ true = refl in
+    from-affine Gx Gy omega omega c
+
+-- What the twin's checks of a public key give.
+decoded-good : (M : List ℕ)
+    → (eqb (length M) 97 && eqb (get_or M 0 0) 4 && ltb (os2i (take 48 (drop 1 M))) p && ltb (os2i (drop 49 M)) p
+        && on_curve (os2i (take 48 (drop 1 M))) (os2i (drop 49 M))) ≡ true
+    → good (os2i (take 48 (drop 1 M)), os2i (drop 49 M), 1) (affine (os2i (take 48 (drop 1 M))) (os2i (drop 49 M)))
+decoded-good M h = from-affine _ _ (grind h) (grind h) (grind h)
+
+-- u1 G + u2 Q by the code's formulas is the twin's, for a point Q that (x, y, 1) stands for.
+pub sum-is-twin : (L : RcbLaws) (x y : ℕ) → good (x, y, 1) (affine x y) → (e r w : ℕ)
+    → sum_of_rcb (affine x y) e r w ≡ sum_of (affine x y) e r w
+sum-is-twin L x y g e r w =
+    let g1 = window-good L (nmul e w) _ _ base-good in
+    let g2 = window-good L (nmul r w) _ _ g in
+    let gs = L.add-good _ _ _ _ g1 g2 in
+    to-affine _ _ gs.1
+
+pub verify_point-is-twin : (L : RcbLaws) (x y : ℕ) → good (x, y, 1) (affine x y) → (e : ℕ) (S : List ℕ)
+    → verify_point_rcb (affine x y) e S ≡ verify_point (affine x y) e S
+verify_point-is-twin L x y g e S =
+    let r = os2i (take 48 S) in
+    let s = os2i (drop 48 S) in
+    ap (λ R. cond (eqb (length S) 96 && valid_scalar r && valid_scalar s) (accept r R) false) (sum-is-twin L x y g e r (ninv s))
+
+-- verify and verify_rcb, unfolded once, on the twin's decoding of the public key.
+abbrev mid-rcb : List ℕ → List ℕ → Option Point → Bool
+mid-rcb M S q = elim q [ none ↦ false | some Q ↦ verify_point_rcb Q (hash_int M) S ]
+
+abbrev mid : List ℕ → List ℕ → Option Point → Bool
+mid M S q = elim q [ none ↦ false | some Q ↦ verify_point Q (hash_int M) S ]
+
+verify_rcb-unfold : (P M S : List ℕ) → verify_rcb P M S ≡ mid-rcb M S (decode_point P)
+unfolding verify_rcb
+verify_rcb-unfold P M S = refl
+
+verify-unfold : (P M S : List ℕ) → verify P M S ≡ mid M S (decode_point P)
+unfolding verify
+verify-unfold P M S = refl
+
+dp-unfold : (M : List ℕ) → decode_point M
+    ≡ cond (eqb (length M) 97 && eqb (get_or M 0 0) 4 && ltb (os2i (take 48 (drop 1 M))) p && ltb (os2i (drop 49 M)) p
+            && on_curve (os2i (take 48 (drop 1 M))) (os2i (drop 49 M)))
+        (some (affine (os2i (take 48 (drop 1 M))) (os2i (drop 49 M)))) none
+unfolding decode_point
+dp-unfold M = refl
+
+-- The code's verification is the twin's, given RcbLaws.
+pub verify-is-twin : (L : RcbLaws) (P M S : List ℕ) → verify_rcb P M S ≡ verify P M S
+verify-is-twin L P M S =
+    let mids : mid-rcb M S (decode_point P) ≡ mid M S (decode_point P) =
+        ap (mid-rcb M S) (dp-unfold P) ∙ by-check _ refl ∙ ap (mid M S) (sym (dp-unfold P)) in
+    verify_rcb-unfold P M S ∙ mids ∙ sym (verify-unfold P M S)
+  where
+    by-check : (c : Bool)
+        → (eqb (length P) 97 && eqb (get_or P 0 0) 4 && ltb (os2i (take 48 (drop 1 P))) p && ltb (os2i (drop 49 P)) p
+            && on_curve (os2i (take 48 (drop 1 P))) (os2i (drop 49 P))) ≡ c
+        → mid-rcb M S (cond c (some (affine (os2i (take 48 (drop 1 P))) (os2i (drop 49 P)))) none)
+          ≡ mid M S (cond c (some (affine (os2i (take 48 (drop 1 P))) (os2i (drop 49 P)))) none)
+    by-check false e = refl
+    by-check true e = verify_point-is-twin L _ _ (decoded-good P e) (hash_int M) S
+
+-- And so is the verification of a DER-encoded signature.
+abbrev der-mid-rcb : List ℕ → List ℕ → Option (ℕ × ℕ) → Bool
+der-mid-rcb P M o = elim o [ none ↦ false | some rs ↦ verify_rcb P M (raw_signature rs.0 rs.1) ]
+
+abbrev der-mid : List ℕ → List ℕ → Option (ℕ × ℕ) → Bool
+der-mid P M o = elim o [ none ↦ false | some rs ↦ verify P M (raw_signature rs.0 rs.1) ]
+
+verify_der_rcb-unfold : (P M S : List ℕ) → verify_der_rcb P M S ≡ der-mid-rcb P M (der_decode S)
+unfolding verify_der_rcb
+verify_der_rcb-unfold P M S = refl
+
+verify_der-unfold : (P M S : List ℕ) → verify_der P M S ≡ der-mid P M (der_decode S)
+unfolding verify_der
+verify_der-unfold P M S = refl
+
+der-cases : (L : RcbLaws) (P M : List ℕ) (o : Option (ℕ × ℕ)) → der-mid-rcb P M o ≡ der-mid P M o
+der-cases L P M none = refl
+der-cases L P M (some rs) = verify-is-twin L P M (raw_signature rs.0 rs.1)
+
+pub verify_der-is-twin : (L : RcbLaws) (P M S : List ℕ) → verify_der_rcb P M S ≡ verify_der P M S
+verify_der-is-twin L P M S = verify_der_rcb-unfold P M S ∙ der-cases L P M (der_decode S) ∙ sym (verify_der-unfold P M S)

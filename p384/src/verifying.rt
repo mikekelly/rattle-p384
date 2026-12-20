@@ -1,0 +1,107 @@
+// Written for rattle-p384.
+
+//! ECDSA verification on P-384 with SHA-384 (FIPS 186-5 §6.4.2), of a signature as 96 octets
+//! r ‖ s or in strict DER (RFC 3279 §2.2.3), and partial validation of a public key (SP 800-186
+//! Appendix D.1.1.1). Each function is proved to compute its counterpart in p384/specs/Ecdsa.antt:
+//! the twin's (p384spec/specs/Ecdsa.antt), with u1 G + u2 Q by the code's formulas, the RCB
+//! window for each product and one RCB addition. A second clause states the twin's own answer,
+//! given `RcbLaws` (p384/lemmas/Twin.antt, p384/lemmas/VerifyTwin.antt). The inputs, the public
+//! key, the message and the signature, are public, so the checks may branch.
+
+use crate::fiat::fe;
+use crate::fiatn;
+use crate::field;
+use crate::curve::{self, point};
+use crate::scalar;
+use crate::ecdh;
+
+ghost { use Rattle.p384spec.specs.Ecdsa as ecdsa };
+ghost { from Rattle.p384.specs.Lemmas.Twin use RcbLaws };
+
+/// Verification of the 96 octets r ‖ s for `message` under the public key `public`, 04 ‖ x ‖ y
+/// as `ecdh` takes it (FIPS 186-5 §6.4.2). False if the key fails partial validation, if r or
+/// s is 0 or not below n, if u1 G + u2 Q is the point at infinity, or if its x-coordinate
+/// modulo n is not r.
+pub fn verify(public: &[u8; 97], message: &[u8], signature: &[u8; 96]) -> bool
+    ensures { result ≡ specs.verify_rcb public.now message.now signature.now }
+    ensures twin { RcbLaws → result ≡ ecdsa.verify public.now message.now signature.now }
+{
+    let mut q: point = ([0u64; 6], [0u64; 6], [0u64; 6]);
+    if !ecdh::decode_point(&mut q, public) {
+        return false;
+    }
+    let (rb, sb): (&[u8], &[u8]) = signature.split_at(48usize);
+    let mut r: fe = [0u64; 6];
+    let mut s: fe = [0u64; 6];
+    field::from_bytes(&mut r, rb);
+    field::from_bytes(&mut s, sb);
+    if !ecdh::scalar_valid(&r) {
+        return false;
+    }
+    if !ecdh::scalar_valid(&s) {
+        return false;
+    }
+    // Steps 2 to 4: e, the integer of SHA-384(M), here reduced modulo n.
+    let mut h: [u8; 48] = [0u8; 48];
+    sha2::sha384(message, &mut h);
+    let mut e0: fe = [0u64; 6];
+    field::from_bytes(&mut e0, h.split_at(0usize).1);
+    let mut e: fe = [0u64; 6];
+    fiatn::reduce_once(&mut e, &e0);
+    // Steps 5 and 6: w = s⁻¹, u1 = e w and u2 = r w modulo n, in the Montgomery domain.
+    let mut sm: fe = [0u64; 6];
+    fiatn::to_montgomery(&mut sm, &s);
+    let mut w: fe = [0u64; 6];
+    fiatn::invert(&mut w, &sm);
+    let mut em: fe = [0u64; 6];
+    fiatn::to_montgomery(&mut em, &e);
+    let mut rm: fe = [0u64; 6];
+    fiatn::to_montgomery(&mut rm, &r);
+    let mut u1m: fe = [0u64; 6];
+    fiatn::mul(&mut u1m, &em, &w);
+    let mut u2m: fe = [0u64; 6];
+    fiatn::mul(&mut u2m, &rm, &w);
+    let mut u1: fe = [0u64; 6];
+    fiatn::from_montgomery(&mut u1, &u1m);
+    let mut u2: fe = [0u64; 6];
+    fiatn::from_montgomery(&mut u2, &u2m);
+    // Step 7: R = u1 G + u2 Q, rejected if it is the point at infinity.
+    let g: point = (field::GX_MONT, field::GY_MONT, field::ONE_MONT);
+    let mut p1: point = ([0u64; 6], [0u64; 6], [0u64; 6]);
+    scalar::scalar_mul(&mut p1, &u1, &g);
+    let mut p2: point = ([0u64; 6], [0u64; 6], [0u64; 6]);
+    scalar::scalar_mul(&mut p2, &u2, &q);
+    let mut sum: point = ([0u64; 6], [0u64; 6], [0u64; 6]);
+    curve::add(&mut sum, &p1, &p2);
+    let mut x: fe = [0u64; 6];
+    let mut y: fe = [0u64; 6];
+    if !ecdh::to_affine(&mut x, &mut y, &sum) {
+        return false;
+    }
+    // Steps 8 and 9: accept exactly when x_R mod n is r.
+    let mut xn: fe = [0u64; 6];
+    fiatn::reduce_once(&mut xn, &x);
+    field::equal(&xn, &r)
+}
+
+/// Verification of a DER-encoded signature (RFC 3279 §2.2.3): decoded strictly, then verified
+/// as 96 octets. False if `der` is not the DER encoding of two numbers below 256^48.
+pub fn verify_der(public: &[u8; 97], message: &[u8], der: &[u8]) -> bool
+    ensures { result ≡ specs.verify_der_rcb public.now message.now der.now }
+    ensures twin { RcbLaws → result ≡ ecdsa.verify_der public.now message.now der.now }
+{
+    let mut sig: [u8; 96] = [0u8; 96];
+    if !crate::der::decode(der, &mut sig) {
+        return false;
+    }
+    verify(public, message, &sig)
+}
+
+/// Partial validation of a public key, as `verify` does it (SP 800-186 Appendix D.1.1.1): 97
+/// octets 04 ‖ x ‖ y with x and y below p and (x, y) on the curve.
+pub fn public_key_valid(public: &[u8; 97]) -> bool
+    ensures { result ≡ ecdsa.public_key_valid public.now }
+{
+    let mut q: point = ([0u64; 6], [0u64; 6], [0u64; 6]);
+    ecdh::decode_point(&mut q, public)
+}
