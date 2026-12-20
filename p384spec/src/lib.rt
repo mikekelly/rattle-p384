@@ -1,0 +1,4 @@
+//! The P-384 twin as a specification. This crate has no code: its `specs/` hold the twin that
+//! the contracts of `p384` cite, as `Rattle.p384spec.specs.P384`.
+
+#![targets("x86_64-linux")]

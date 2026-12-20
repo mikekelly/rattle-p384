@@ -1,0 +1,91 @@
+-- Powers modulo p: the twin's `fpow` is x^e % p, and the laws of exponents that the proof of
+-- the code's inversion uses. Adapted from rattle-x25519's rfc7748/lemmas/Pow.antt, for P-384's p.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Nat use mod-mod, mul-mod, mul-mod-mod, one-mul, pow-add, pow-suc, pow-zero
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.p384spec.specs.P384 use fmul, fpow, pow_mod_, p
+
+pub pow-mul : (a m n : ℕ) → (a ^ m) ^ n ≡ a ^ (m * n)
+pow-mul a m zero = let e : m * 0 ≡ 0 = omega in rw (pow-zero, e, pow-zero) refl
+pow-mul a m (suc n) =
+    let e : m * suc n ≡ m * n + m = omega in
+    rw (pow-suc, pow-mul a m n, e, pow-add) refl
+
+pub pow-mod : (a k n : ℕ) → (a % n) ^ k % n ≡ a ^ k % n
+pow-mod a zero n = rw (pow-zero, pow-zero) refl
+pow-mod a (suc k) n =
+    rw (pow-suc, pow-suc) (
+      mul-mod ((a % n) ^ k) (a % n) n
+      ∙ ap (λ x. x * (a % n % n) % n) (pow-mod a k n)
+      ∙ ap (λ y. a ^ k % n * y % n) (mod-mod a n)
+      ∙ sym (mul-mod (a ^ k) a n))
+
+pub sq : (a : ℕ) → a * a ≡ a ^ 2
+sq a = rw (pow-suc, pow-suc, pow-zero) omega
+
+-- Products and squares of powers, modulo p.
+pub mul-pow : (y a b : ℕ) → (y ^ a % p) * (y ^ b % p) % p ≡ y ^ (a + b) % p
+mul-pow y a b = sym (mul-mod (y ^ a) (y ^ b) p) ∙ ap (λ z. z % p) (sym (pow-add y a b))
+
+pub pow-pow : (y a n : ℕ) → (y ^ a % p) ^ n % p ≡ y ^ (a * n) % p
+pow-pow y a n = pow-mod (y ^ a) n p ∙ ap (λ z. z % p) (pow-mul y a n)
+
+-- (fmul a a)^(b/2), modulo p, is a^(2 (b/2)).
+squares : (a b : ℕ) → fmul a a ^ (b / 2) % p ≡ a ^ (2 * (b / 2)) % p
+squares a b = pow-mod (a * a) (b / 2) p ∙ ap (λ s. s ^ (b / 2) % p) (sq a) ∙ ap (λ z. z % p) (pow-mul a 2 (b / 2))
+
+-- One step of pow_mod_, given what the next step computes.
+pow-step : (n a b : ℕ) → pow_mod_ n (fmul a a) (b / 2) ≡ fmul a a ^ (b / 2) % p
+    → pow_mod_ (suc n) a b ≡ a ^ b % p
+pow-step n a b ih = by_zero (eqb b 0) refl
+  where
+    by_zero : (z : Bool) → eqb b 0 ≡ z → pow_mod_ (suc n) a b ≡ a ^ b % p
+    by_zero true e =
+        let b0 : b ≡ 0 = grind in
+        rw (e, b0, pow-zero) refl
+    by_zero false e = by_parity (eqb (b % 2) 0) refl
+      where
+        by_parity : (z : Bool) → eqb (b % 2) 0 ≡ z → pow_mod_ (suc n) a b ≡ a ^ b % p
+        by_parity true o =
+            let even : 2 * (b / 2) ≡ b = grind in
+            rw (e, o) (ih ∙ squares a b ∙ ap (λ k. a ^ k % p) even)
+        by_parity false o =
+            let odd : 1 + 2 * (b / 2) ≡ b = grind in
+            let k = 2 * (b / 2) in
+            let one : a ^ 1 ≡ a = pow-suc a 0 ∙ ap (λ u. u * a) (pow-zero a) ∙ one-mul a in
+            let up : a * a ^ k ≡ a ^ (1 + k) = sym (pow-add a 1 k ∙ ap (λ u. u * a ^ k) one) in
+            let step : a * (a ^ k % p) % p ≡ a ^ b % p =
+                mul-mod-mod a (a ^ k) p ∙ ap (λ x. x % p) up ∙ ap (λ j. a ^ j % p) odd in
+            rw (e, o) (ap (λ x. a * x % p) (ih ∙ squares a b) ∙ step)
+
+-- Squaring and multiplying, one bit of the exponent at a time, gives the power.
+pub pow_mod_-pow : (n a b : ℕ) → b ≤ n → pow_mod_ n a b ≡ a ^ b % p
+pow_mod_-pow zero a b h =
+    let b0 : b ≡ 0 = omega in
+    rw (b0, pow-zero) refl
+pow_mod_-pow (suc n) a b h = pow-step n a b (pow_mod_-pow n (fmul a a) (b / 2) omega)
+
+-- The twin's fpow is the power modulo p.
+pub fpow-pow : (x b : ℕ) → fpow x b ≡ x ^ b % p
+fpow-pow x b = pow_mod_-pow b x b omega
+
+-- A square of y^(2^j) is y^(2^(j + 1)), modulo p.
+pub sq-step : (y j : ℕ) → fmul (y ^ (2 ^ j) % p) (y ^ (2 ^ j) % p) ≡ y ^ (2 ^ (j + 1)) % p
+sq-step y j = mul-pow y (2 ^ j) (2 ^ j) ∙ ap (λ e. y ^ e % p) (rw pow-add (omega (pow-suc 2 j)))
+
+-- Steps of an addition chain for powers of x, modulo p: n squarings multiply the exponent by
+-- 2^n, and a product adds the exponents.
+pub sq-claim : (x e n v w : ℕ) → v ≡ x ^ e % p → w ≡ v ^ (2 ^ n) % p → w ≡ x ^ (e * 2 ^ n) % p
+sq-claim x e n v w ev ew = ew ∙ ap (λ z. z ^ (2 ^ n) % p) ev ∙ pow-pow x e (2 ^ n)
+
+pub mul-claim : (x e1 e2 u v w : ℕ) → u ≡ x ^ e1 % p → v ≡ x ^ e2 % p → w ≡ fmul u v
+    → w ≡ x ^ (e1 + e2) % p
+mul-claim x e1 e2 u v w eu ev ew = ew ∙ ap (λ z. fmul z v) eu ∙ ap (λ z. fmul (x ^ e1 % p) z) ev ∙ mul-pow x e1 e2
+
+-- A reduced number is its own first power.
+pub pow-one : (X : ℕ) → X % p ≡ (X % p) ^ 1 % p
+pow-one X = sym (ap (λ z. z % p) (pow-suc (X % p) 0 ∙ ap (λ u. u * (X % p)) (pow-zero (X % p)) ∙ one-mul (X % p)) ∙ mod-mod X p)

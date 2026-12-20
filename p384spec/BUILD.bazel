@@ -1,0 +1,9 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# The twin: NIST P-384 and ECDH on it, in AnTT (specs/), from SP 800-186, SP 800-56A and
+# SEC 1, which the contracts of //p384 cite. lemmas/ holds what is proved about it.
+rattle_library(
+    name = "p384spec",
+    deps = ["@rattle//library/std"],
+    visibility = ["//visibility:public"],
+)
