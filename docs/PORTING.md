@@ -79,10 +79,10 @@ whole ECDH equals the twin's affine one given that theorem (README, "What is pro
 | `fiat_p384_opp`, `selectznz`, `set_one`, `msat`, `divstep`, `divstep_precomp`; all of `p384_scalar_64.rs` (arithmetic modulo n) | Not ported | ECDH needs none of them. The check that d is below n uses `subborrowx_u64` against n's words (`field::lt`). ECDSA will need the scalar field. |
 | No contracts | `requires` and `ensures` on every function: words below p in and out, and the value both as the Montgomery equation (with R⁻¹ written out) and as the twin's operation on the elements that the words stand for | The proofs need them; the README says what they claim. |
 
-fiat's code has three additions that are not modular: the top word of each row
-(`x29 = (x28 as u64) + x8` and the like) and the sum of the last carries (`x145`). Rattle
-proves that none overflows; the row's is safe because the high word of a 64 × 64-bit product is
-at most 2^64 − 2, which `mulx_u64` ensures.
+fiat's code has additions that are not modular: the top word of each row of products
+(`x29 = (x28 as u64) + x8` and the like) and the sum of a round's last two carries (`x145`).
+Rattle proves that none overflows; a row's is safe because the high word of a 64 × 64-bit
+product is at most 2^64 − 2, which `mulx_u64` ensures.
 
 ## AUCurves' point formulas (`p384/src/curve.rt`)
 
@@ -145,7 +145,7 @@ The machine code of the driver built here (`bazel-bin/cli/p384cli`, SHA-256
 function: `fiat::mul_round` and `fiat::add` have no conditional jump; `fiat::mul`,
 `curve::add` and `curve::double` have one each, the check of the stack's limit at entry; the
 conditional jumps of `scalar::scalar_mul` compare loop counters (the table's j, the window's i,
-the scan's j) and the stack's limit, and the scan's selections are vector XORs and ANDs; there
+the scan's j) and the stack's limit, and the scan's selections are vector XORs and ANDs (`vxorps`, `vandps`); there
 is no `div` or `idiv` in any `p384::` function. Not done: a mechanical check of secret-dependent
 timing (with a tool such as Valgrind's memcheck on secrets marked undefined), and a check of
 the functions that the compiler inlined into the driver (`public_key`, `ecdh`,
