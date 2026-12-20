@@ -1,0 +1,35 @@
+-- Arithmetic modulo n, the order of G (SP 800-186 §3.2.1.4), which ECDSA's signatures use
+-- (FIPS 186-5 §6.4). Integers modulo n are natural numbers below n, as field elements are
+-- below p in P384.antt.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌
+from native.Bool use eqb
+from std.Bool use cond
+from Rattle.p384spec.specs.P384 use n
+
+abbrev pub nadd : ℕ → ℕ → ℕ
+nadd x y = (x + y) % n
+
+-- x − y modulo n. ℕ's subtraction stops at 0, so n is added first; for y ≤ n this is the
+-- residue of x − y.
+abbrev pub nsub : ℕ → ℕ → ℕ
+nsub x y = (x + n - y) % n
+
+abbrev pub nmul : ℕ → ℕ → ℕ
+nmul x y = (x * y) % n
+
+-- x^e mod n by squaring and multiplying, as P384.antt's pow_mod_ does modulo p: a count of
+-- steps first, which e always covers.
+abbrev pub npow_ : ℕ → ℕ → ℕ → ℕ
+npow_ zero x e = 1
+npow_ (suc k) x e =
+    cond (eqb e 0) 1
+      (cond (eqb (e % 2) 0) (npow_ k (nmul x x) (e / 2)) (nmul x (npow_ k (nmul x x) (e / 2))))
+
+abbrev pub npow : ℕ → ℕ → ℕ
+npow x e = npow_ e x e
+
+-- The inverse of x modulo n for x not a multiple of n is x^(n − 2), by Fermat's little
+-- theorem, since n is prime; ninv 0 is 0.
+abbrev pub ninv : ℕ → ℕ
+ninv x = npow x (n - 2)
