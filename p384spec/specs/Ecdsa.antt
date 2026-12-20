@@ -1,0 +1,179 @@
+-- ECDSA on P-384 with SHA-384: the specification that the contracts of `p384::ecdsa` cite.
+--
+-- Written from the standards: signature generation and verification from FIPS 186-5
+-- (February 2023) §6.4.1 and §6.4.2, with the per-message secret k chosen deterministically
+-- as RFC 6979 §3.2 says, with HMAC-SHA-384, and retried as RFC 6979 §3.4 says when r or s is
+-- 0; and the DER encoding of a signature, Ecdsa-Sig-Value, the SEQUENCE of two INTEGERs of
+-- RFC 3279 §2.2.3, by X.690's rules for DER. SHA-384 and HMAC-SHA-384 are rattle-sha2's
+-- twin (Rattle.fips180.specs), and the curve, its group law and the encodings of points are
+-- P384.antt's. docs/SPEC-REVIEW.md compares each definition with its source.
+--
+-- One departure is a bound: RFC 6979 tries candidates for k until one gives r ≠ 0 and s ≠ 0,
+-- and the twin, like the code, tries at most `attempts` = 4. A candidate fails with
+-- probability below 2^−194 (k ≥ n, k = 0, r = 0 or s = 0), so four fail with probability
+-- below 2^−776; `sign` then says none.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from native.Bool use eqb, leb, ltb
+from native.List use drop, get_or, length, replicate, take
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from Rattle.fips180.specs.Sha2 use sha384
+from Rattle.fips180.specs.Hmac use hmac_sha384
+from Rattle.p384spec.specs.P384 use
+    Gx, Gy, Point, add, affine, decode_point, i2os, infinity, n, os2i, valid_scalar, window_mul
+from Rattle.p384spec.specs.ModN use nadd, nmul, ninv
+
+-- FIPS 186-5 §6.4.1 steps 1 to 3 (and §6.4.2 steps 2 to 4): H = SHA-384(M), and e the
+-- integer of its leftmost min(N, hashlen) = 384 bits, so of all of H, big-endian.
+abbrev pub hash_int : List ℕ → ℕ
+hash_int M = os2i (sha384 M)
+
+-- RFC 6979 §2.3.3 and §2.3.4, for qlen = hlen = 384 and rlen = 48 octets: int2octets(x) is
+-- x in 48 octets, and bits2octets(h1) is the integer of h1 reduced modulo n, in 48 octets.
+abbrev pub int2octets : ℕ → List ℕ
+int2octets x = i2os 48 x
+
+abbrev pub bits2octets : List ℕ → List ℕ
+bits2octets h1 = i2os 48 (os2i h1 % n)
+
+-- RFC 6979 §3.2 steps b to g: from the private key x and h1 = H(m), the state (K, V) of
+-- HMAC_DRBG before its first output.
+abbrev pub drbg_init : ℕ → List ℕ → List ℕ × List ℕ
+drbg_init x h1 =
+    let seed = int2octets x ++ bits2octets h1 in
+    let V = replicate 48 1 in
+    let K = replicate 48 0 in
+    let K1 = hmac_sha384 K (V ++ (0 ∷ seed)) in
+    let V1 = hmac_sha384 K1 V in
+    let K2 = hmac_sha384 K1 (V1 ++ (1 ∷ seed)) in
+    let V2 = hmac_sha384 K2 V1 in
+    (K2, V2)
+
+-- The x-coordinate of R modulo n, which is r (FIPS 186-5 §6.4.1 steps 7 to 9); 0 for the
+-- point at infinity, which no k in [1, n − 1] gives, and which the signing then retries as
+-- it retries r = 0.
+abbrev pub x_mod_n : Point → ℕ
+x_mod_n infinity = 0
+x_mod_n (affine x y) = x % n
+
+-- FIPS 186-5 §6.4.1 step 10: s = k⁻¹ (e + r d) mod n, the inverse by ModN's ninv.
+abbrev pub s_of : ℕ → ℕ → ℕ → ℕ → ℕ
+s_of k e r d = nmul (ninv k) (nadd e (nmul r d))
+
+-- RFC 6979 §3.2 step h, with §3.4: at most c candidates. Each sets V = HMAC_K(V), one block
+-- being enough since qlen = hlen, and takes k = bits2int(V), the integer of V. If k is in
+-- [1, n − 1] and gives r ≠ 0 and s ≠ 0, the signature is (r, s); otherwise
+-- K = HMAC_K(V ‖ 0x00), V = HMAC_K(V), and the next candidate.
+abbrev pub attempt : ℕ → ℕ → ℕ → List ℕ → List ℕ → Option (ℕ × ℕ)
+attempt zero d e K V = none
+attempt (suc c) d e K V =
+    let V1 = hmac_sha384 K V in
+    let k = os2i V1 in
+    let r = x_mod_n (window_mul k (affine Gx Gy)) in
+    let s = s_of k e r d in
+    cond (valid_scalar k && not (eqb r 0) && not (eqb s 0))
+      (some (r, s))
+      (attempt c d e (hmac_sha384 K (V1 ++ [ 0 ])) (hmac_sha384 K V1))
+
+abbrev pub attempts : ℕ
+attempts = 4
+
+-- The signature as 96 octets, r then s, 48 each, big-endian (the form that IEEE P1363 and
+-- RFC 10073's raw use give it).
+abbrev pub raw_signature : ℕ → ℕ → List ℕ
+raw_signature r s = i2os 48 r ++ i2os 48 s
+
+-- Signature generation (FIPS 186-5 §6.4.1) with RFC 6979's k: the signature of the message
+-- M under the private key whose 48 octets are `secret`, as 96 octets; none if d is not in
+-- [1, n − 1] (FIPS 186-5 §6.4.1 asks a valid d) or if every candidate fails.
+unfoldable pub sign : List ℕ → List ℕ → Option (List ℕ)
+sign secret M =
+    let d = os2i secret in
+    let h1 = sha384 M in
+    let KV = drbg_init d h1 in
+    cond (valid_scalar d)
+      (elim (attempt attempts d (os2i h1) KV.0 KV.1) [ none ↦ none | some rs ↦ some (raw_signature rs.0 rs.1) ])
+      none
+
+-- Signature verification (FIPS 186-5 §6.4.2) of the 96 octets `sig` = r ‖ s for the message M
+-- under the public key Q, encoded as `decode_point` takes it and validated by it (SP 800-186
+-- Appendix D.1.1.1: on the curve, coordinates below p, not the point at infinity). Step 1:
+-- r and s in [1, n − 1]; steps 2 to 4: e; step 5: w = s⁻¹ mod n; step 6: u1 = e w and
+-- u2 = r w mod n; step 7: R = u1 G + u2 Q, rejected if it is the point at infinity; steps 8
+-- and 9: accepted exactly when x_R mod n is r.
+unfoldable pub verify : List ℕ → List ℕ → List ℕ → Bool
+verify public M sig =
+    let r = os2i (take 48 sig) in
+    let s = os2i (drop 48 sig) in
+    elim (decode_point public) [
+      none ↦ false
+    | some Q ↦
+        cond (eqb (length sig) 96 && valid_scalar r && valid_scalar s)
+          (let e = hash_int M in
+           let w = ninv s in
+           let R = add (window_mul (nmul e w) (affine Gx Gy)) (window_mul (nmul r w) Q) in
+           elim R [ infinity ↦ false | affine x y ↦ eqb (x % n) r ])
+          false
+    ]
+
+-- DER (X.690 §8.3 and §10): an INTEGER's contents are the shortest two's-complement octets
+-- of the value. For 0 ≤ x < 256^48: its 48 big-endian octets without the leading zeros (one
+-- zero octet for 0), with a zero octet put first when the first octet left is 128 or more,
+-- which would otherwise make the value negative.
+abbrev pub strip : List ℕ → List ℕ
+strip [] = []
+strip (m ∷ ms) = cond (eqb m 0) (strip ms) (m ∷ ms)
+
+abbrev pub der_int_contents : ℕ → List ℕ
+der_int_contents x =
+    let m = strip (i2os 48 x) in
+    cond (eqb (length m) 0) [ 0 ] (cond (leb 128 (get_or m 0 0)) (0 ∷ m) m)
+
+-- An INTEGER: tag 02, the length, the contents. The length is at most 49, so DER writes it
+-- in one octet (X.690 §8.1.3.4).
+abbrev pub der_int : ℕ → List ℕ
+der_int x = 2 ∷ (length (der_int_contents x) ∷ der_int_contents x)
+
+-- Ecdsa-Sig-Value ::= SEQUENCE { r INTEGER, s INTEGER }: tag 30 (48), the length of the two
+-- INTEGERs, at most 2 · 51 = 102 and so one octet, and the INTEGERs. At most 104 octets.
+abbrev pub der_signature : ℕ → ℕ → List ℕ
+der_signature r s =
+    let body = der_int r ++ der_int s in
+    48 ∷ (length body ∷ body)
+
+-- The DER encoding of a signature given as 96 octets r ‖ s.
+abbrev pub der_of_raw : List ℕ → List ℕ
+der_of_raw sig = der_signature (os2i (take 48 sig)) (os2i (drop 48 sig))
+
+-- Equality of octet strings, as a Bool.
+abbrev pub same : List ℕ → List ℕ → Bool
+same [] [] = true
+same [] (b ∷ ys) = false
+same (a ∷ xs) [] = false
+same (a ∷ xs) (b ∷ ys) = eqb a b && same xs ys
+
+-- Strict DER decoding: S is accepted exactly when it is der_signature r s for numbers r and
+-- s below 256^48, which are then read from it. The lengths are read where DER puts them
+-- (octet 3 for r's, octet 5 + |r| for s's), the INTEGERs' contents as unsigned integers, and
+-- S is accepted only if encoding those gives S back, octet for octet. So BER's other forms
+-- (long-form or indefinite lengths, leading zero or 0xff octets, a negative INTEGER, other
+-- tags, trailing octets) are all rejected, since DER has one encoding for each value.
+abbrev pub der_decode : List ℕ → Option (ℕ × ℕ)
+der_decode S =
+    let lr = get_or S 3 0 in
+    let r = os2i (take lr (drop 4 S)) in
+    let ls = get_or S (5 + lr) 0 in
+    let s = os2i (take ls (drop (6 + lr) S)) in
+    cond (ltb r (256 ^ 48) && ltb s (256 ^ 48) && same (der_signature r s) S) (some (r, s)) none
+
+-- Verification of a DER-encoded signature: decoded strictly, then verified as 96 octets.
+unfoldable pub verify_der : List ℕ → List ℕ → List ℕ → Bool
+verify_der public M S =
+    elim (der_decode S) [ none ↦ false | some rs ↦ verify public M (raw_signature rs.0 rs.1) ]
+
+-- Public-key validation (SP 800-186 Appendix D.1.1.1, partial validation, as `verify` does
+-- it): true exactly when `decode_point` accepts the 97 octets.
+abbrev pub public_key_valid : List ℕ → Bool
+public_key_valid public = elim (decode_point public) [ none ↦ false | some Q ↦ true ]

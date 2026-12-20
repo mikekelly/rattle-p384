@@ -4,6 +4,9 @@ load("@rattle//bazel:rules.bzl", "rattle_library")
 # SEC 1, which the contracts of //p384 cite. lemmas/ holds what is proved about it.
 rattle_library(
     name = "p384spec",
-    deps = ["@rattle//library/std"],
+    deps = [
+        "@rattle//library/std",
+        "@rattle_sha2//fips180",
+    ],
     visibility = ["//visibility:public"],
 )

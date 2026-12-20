@@ -7,6 +7,8 @@ rattle_library(
     deps = [
         "//p384spec",
         "@rattle//library/std",
+        "@rattle_sha2//fips180",
+        "@rattle_sha2//sha2",
     ],
     visibility = ["//visibility:public"],
 )

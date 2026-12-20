@@ -1,4 +1,4 @@
-"""rattle-p384: the NIST P-384 curve (secp384r1) in Rattle: ECDH, and later ECDSA."""
+"""rattle-p384: the NIST P-384 curve (secp384r1) in Rattle: ECDH and ECDSA."""
 
 # The Rust toolchain settings below are copied from Rattle's rattle/MODULE.bazel, which is
 # Copyright 2026 Anthropic PBC, SPDX-License-Identifier: Apache-2.0 (see NOTICE).
@@ -9,6 +9,15 @@ bazel_dep(name = "rattle")
 local_path_override(
     module_name = "rattle",
     path = "../rattle/rattle",
+)
+
+# SHA-384 and HMAC-SHA-384 for ECDSA, with the FIPS 180-4 / RFC 2104 twin that the ECDSA twin
+# builds on: rattle-sha2, from GitHub at a pinned commit.
+bazel_dep(name = "rattle_sha2")
+git_override(
+    module_name = "rattle_sha2",
+    commit = "c8a2f372bf1d2ef11ce38808f30d88265876072d",
+    remote = "https://github.com/mikekelly/rattle-sha2.git",
 )
 
 bazel_dep(name = "rules_rust", version = "0.74.0")
