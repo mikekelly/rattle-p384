@@ -1,0 +1,333 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Verifying ⦃this_target : ThisTarget⦄ where
+
+-- The public functions of src/verifying.rt: each way out is the matching case of the specs'
+-- verify_rcb, verify_der_rcb or the twin's public_key_valid.
+
+from Rattle.p384.crate.needs use
+    verifying-verify-returns-then-not-decode_point-goal, verifying-verify-returns-then-not-decode_point-clause-twin-goal,
+    verifying-verify-returns-then-not-scalar_valid-goal, verifying-verify-returns-then-not-scalar_valid-clause-twin-goal,
+    verifying-verify-returns-then-not-scalar_valid-2-goal, verifying-verify-returns-then-not-scalar_valid-2-clause-twin-goal,
+    verifying-verify-returns-then-not-to_affine-goal, verifying-verify-returns-then-not-to_affine-clause-twin-goal,
+    verifying-verify-returns-goal, verifying-verify-returns-clause-twin-goal,
+    verifying-verify_der-returns-then-not-decode-goal, verifying-verify_der-returns-then-not-decode-clause-twin-goal,
+    verifying-verify_der-returns-goal, verifying-verify_der-returns-clause-twin-goal,
+    verifying-public_key_valid-returns-goal
+from Rattle.p384.crate.contracts use field-GX_MONT-value, field-GY_MONT-value, field-ONE_MONT-value
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, eqb-eq-true_iff, leb, ltb, ltb-eq-true_iff
+from native.List use drop, get_or, length, replicate, take
+from native.Nat use mod-mul-mod
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from RattleGenerated.Prelude use ◌↔◌
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.p384.specs.Field use eval, feval, neval
+from Rattle.p384.specs.Rcb use ProjPoint, affine_to_proj, feval3, proj_to_affine, rcb_add, rcb_window_mul
+from Rattle.p384.specs.Ecdh use decode_check, decoded
+from Rattle.p384.specs.Ecdsa use sum_of_rcb, verify_der_rcb, verify_point_rcb, verify_rcb
+from Rattle.p384.specs.Lemmas.VerifyTwin use verify-is-twin, verify_der-is-twin
+from Rattle.p384spec.specs.P384 use Gx, Gy, Point, affine, infinity, decode_point, fdiv, n, os2i, p, valid_scalar
+from Rattle.p384spec.specs.ModN use nmul, ninv
+from Rattle.p384spec.specs.Ecdsa use accept, der_decode, hash_int, public_key_valid, raw_signature
+
+-- ---- The spec, one step of its definitions at a time.
+
+abbrev vr-mid : List ℕ → List ℕ → Option Point → Bool
+vr-mid M S q = elim q [ none ↦ false | some Q ↦ verify_point_rcb Q (hash_int M) S ]
+
+vr-unfold : (P M S : List ℕ) → verify_rcb P M S ≡ vr-mid M S (decode_point P)
+unfolding verify_rcb
+vr-unfold P M S = refl
+
+dp-unfold : (P : List ℕ) → decode_point P ≡ cond (decode_check P) (some (affine (os2i (take 48 (drop 1 P))) (os2i (drop 49 P)))) none
+unfolding decode_point
+dp-unfold P = refl
+
+-- A public key that fails validation.
+vr-bad-key : (P M S : List ℕ) → decode_check P ≡ false → verify_rcb P M S ≡ false
+vr-bad-key P M S h =
+    vr-unfold P M S ∙ ap (vr-mid M S) (dp-unfold P)
+    ∙ ap (λ b. vr-mid M S (cond b (some (affine (os2i (take 48 (drop 1 P))) (os2i (drop 49 P)))) none)) h
+
+-- A valid one: the rest is verify_point_rcb, on (x, y).
+vr-key : (P M S : List ℕ) → decode_check P ≡ true
+    → verify_rcb P M S ≡ verify_point_rcb (affine (os2i (take 48 (drop 1 P))) (os2i (drop 49 P))) (hash_int M) S
+vr-key P M S h =
+    vr-unfold P M S ∙ ap (vr-mid M S) (dp-unfold P)
+    ∙ ap (λ b. vr-mid M S (cond b (some (affine (os2i (take 48 (drop 1 P))) (os2i (drop 49 P)))) none)) h
+
+-- Step 1: r or s out of range. The conjunctions first, on variables, so that nothing large is
+-- searched.
+and3-2 : (a b c : Bool) → a ≡ true → b ≡ false → (a && b && c) ≡ false
+and3-2 a b c ha hb = rw (ha, hb) refl
+
+and3-3 : (a b c : Bool) → a ≡ true → b ≡ true → c ≡ false → (a && b && c) ≡ false
+and3-3 a b c ha hb hc = rw (ha, hb, hc) refl
+
+and3-ok : (a b c : Bool) → a ≡ true → b ≡ true → c ≡ true → (a && b && c) ≡ true
+and3-ok a b c ha hb hc = rw (ha, hb, hc) refl
+
+vp-bad-r : (Q : Point) (e : ℕ) (S : List ℕ) → length S ≡ 96 → valid_scalar (os2i (take 48 S)) ≡ false
+    → verify_point_rcb Q e S ≡ false
+vp-bad-r Q e S hl hr =
+    let r = os2i (take 48 S) in
+    let s = os2i (drop 48 S) in
+    let hl2 : eqb (length S) 96 ≡ true = ap (λ k. eqb k 96) hl in
+    ap (λ t. cond t (accept r (sum_of_rcb Q e r (ninv s))) false) (and3-2 _ _ (valid_scalar s) hl2 hr)
+
+vp-bad-s : (Q : Point) (e : ℕ) (S : List ℕ) → length S ≡ 96 → valid_scalar (os2i (take 48 S)) ≡ true
+    → valid_scalar (os2i (drop 48 S)) ≡ false → verify_point_rcb Q e S ≡ false
+vp-bad-s Q e S hl hr hs =
+    let r = os2i (take 48 S) in
+    let s = os2i (drop 48 S) in
+    let hl2 : eqb (length S) 96 ≡ true = ap (λ k. eqb k 96) hl in
+    ap (λ t. cond t (accept r (sum_of_rcb Q e r (ninv s))) false) (and3-3 _ _ _ hl2 hr hs)
+
+vp-ok : (Q : Point) (e : ℕ) (S : List ℕ) → length S ≡ 96 → valid_scalar (os2i (take 48 S)) ≡ true
+    → valid_scalar (os2i (drop 48 S)) ≡ true
+    → verify_point_rcb Q e S ≡ accept (os2i (take 48 S)) (sum_of_rcb Q e (os2i (take 48 S)) (ninv (os2i (drop 48 S))))
+vp-ok Q e S hl hr hs =
+    let r = os2i (take 48 S) in
+    let s = os2i (drop 48 S) in
+    let hl2 : eqb (length S) 96 ≡ true = ap (λ k. eqb k 96) hl in
+    ap (λ t. cond t (accept r (sum_of_rcb Q e r (ninv s))) false) (and3-ok _ _ _ hl2 hr hs)
+
+-- Steps 7 to 9, once R's coordinates are (X : Y : Z).
+abbrev at-z : ℕ → ℕ → ℕ → ℕ → Bool → Bool
+at-z r X Y Z b = accept r (cond b infinity (affine (fdiv X Z) (fdiv Y Z)))
+
+acc-infinity : (r X Y Z : ℕ) → Z ≡ 0 → accept r (proj_to_affine (X, Y, Z)) ≡ false
+acc-infinity r X Y Z hz =
+    let c : eqb Z 0 ≡ true = rw hz refl in
+    ap (at-z r X Y Z) c
+
+acc-ok : (r X Y Z : ℕ) → Z ≢ 0 → accept r (proj_to_affine (X, Y, Z)) ≡ eqb (fdiv X Z % n) r
+acc-ok r X Y Z hz =
+    let c : eqb Z 0 ≡ false = grind in
+    ap (at-z r X Y Z) c
+
+-- For a valid key, r and s in range, and R = (X : Y : Z): what is left is the test of R.
+vr-sum : (P M S : List ℕ) (X Y Z : ℕ) → decode_check P ≡ true → length S ≡ 96
+    → valid_scalar (os2i (take 48 S)) ≡ true → valid_scalar (os2i (drop 48 S)) ≡ true
+    → rcb_add (rcb_window_mul (nmul (hash_int M) (ninv (os2i (drop 48 S)))) (Gx, Gy, 1))
+        (rcb_window_mul (nmul (os2i (take 48 S)) (ninv (os2i (drop 48 S)))) (decoded P)) ≡ (X, Y, Z)
+    → verify_rcb P M S ≡ accept (os2i (take 48 S)) (proj_to_affine (X, Y, Z))
+vr-sum P M S X Y Z hk hl hr hs hw =
+    vr-key P M S hk ∙ vp-ok (affine (os2i (take 48 (drop 1 P))) (os2i (drop 49 P))) (hash_int M) S hl hr hs ∙ ap (λ T. accept (os2i (take 48 S)) (proj_to_affine T)) hw
+
+-- e reduced modulo n first gives the same u1.
+nmul-mod : (a b : ℕ) → nmul (a % n) b ≡ nmul a b
+nmul-mod a b = mod-mul-mod a b n
+
+-- ---- Facts about Booleans.
+
+bool-cases : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+bool-cases true = inl refl
+bool-cases false = inr refl
+
+iff-false : (b c : Bool) → ((b ≡ true) ↔ (c ≡ true)) → b ≡ false → c ≡ false
+iff-false b true h hb = absurd (grind (h.1 refl, hb))
+iff-false b false h hb = refl
+
+iff-true : (b c : Bool) → ((b ≡ true) ↔ (c ≡ true)) → b ≡ true → c ≡ true
+iff-true b c h hb = h.0 hb
+
+iff-same : (b c : Bool) → ((b ≡ true) ↔ (c ≡ true)) → b ≡ c
+iff-same true c h = sym (h.0 refl)
+iff-same false true h = absurd (grind (h.1 refl))
+iff-same false false h = refl
+
+-- An answer true exactly when two numbers are equal is their eqb.
+iff-eqb : (b : Bool) (x y : ℕ) → ((b ≡ true) ↔ (x ≡ y)) → b ≡ eqb x y
+iff-eqb b x y h = iff-same b (eqb x y) ((λ t. (eqb-eq-true_iff x y).1 (h.0 t)), (λ t. h.1 ((eqb-eq-true_iff x y).0 t)))
+
+-- A valid scalar is below n.
+valid-lt : (k : ℕ) → valid_scalar k ≡ true → k < n
+valid-lt k h = grind h
+
+-- The twin's partial validation is the check of decode_point.
+pkv-check : (P : List ℕ) → public_key_valid P ≡ decode_check P
+pkv-check P =
+    ap (λ q. elim q [ none ↦ false | some Q ↦ true ]) (dp-unfold P) ∙ by-check (decode_check P)
+  where
+    by-check : (c : Bool) → elim (cond c (some (affine (os2i (take 48 (drop 1 P))) (os2i (drop 49 P)))) none) [ none ↦ false | some Q ↦ true ] ≡ c
+    by-check true = refl
+    by-check false = refl
+
+-- verify_der_rcb by the cases of the strict DER decoding.
+abbrev der-mid-rcb : List ℕ → List ℕ → Option (ℕ × ℕ) → Bool
+der-mid-rcb P M o = elim o [ none ↦ false | some rs ↦ verify_rcb P M (raw_signature rs.0 rs.1) ]
+
+vdr-unfold : (P M D : List ℕ) → verify_der_rcb P M D ≡ der-mid-rcb P M (der_decode D)
+unfolding verify_der_rcb
+vdr-unfold P M D = refl
+
+vd-cases : (P M D : List ℕ) (res : Bool) (sig : List ℕ) (o : Option (ℕ × ℕ)) → der_decode D ≡ o
+    → elim o [ none ↦ (res ≡ false) × (sig ≡ replicate 96 0) | some rs ↦ (res ≡ true) × (sig ≡ raw_signature rs.0 rs.1) ]
+    → ((res ≡ false) × (verify_der_rcb P M D ≡ false)) ⊎ ((res ≡ true) × (verify_der_rcb P M D ≡ verify_rcb P M sig))
+vd-cases P M D res sig none e h = inl (h.0, vdr-unfold P M D ∙ ap (der-mid-rcb P M) e)
+vd-cases P M D res sig (some rs) e h = inr (h.0, vdr-unfold P M D ∙ ap (der-mid-rcb P M) e ∙ ap (verify_rcb P M) (sym h.1))
+
+-- The base point's words stand for (Gx, Gy, 1).
+base {𝓁} : feval3 (field-GX_MONT-value {𝓁}, field-GY_MONT-value {𝓁}, field-ONE_MONT-value {𝓁}) ≡ (Gx, Gy, 1)
+base = refl
+
+-- ---- The goals of verify.
+
+pub verifying-verify-returns-then-not-decode_point {𝓁} : verifying-verify-returns-then-not-decode_point-goal {𝓁}
+verifying-verify-returns-then-not-decode_point known =
+    let c : decode_check known.args.public.now ≡ false =
+        iff-false _ _ known.decode_point.ensures.valid known.if-not-decode_point.is in
+    sym (vr-bad-key _ _ _ c)
+
+pub verifying-verify-returns-then-not-scalar_valid {𝓁} : verifying-verify-returns-then-not-scalar_valid-goal {𝓁}
+verifying-verify-returns-then-not-scalar_valid known =
+    let S = known.args.signature.now in
+    let kc : decode_check known.args.public.now ≡ true = known.decode_point.ensures.valid.0 known.if-not-decode_point.is in
+    let dr : eval known.borrow-from_bytes.new ≡ os2i (take 48 S) =
+        known.from_bytes.ensures.value ∙ ap os2i known.split_at-rb.ensures.front in
+    let vr : valid_scalar (os2i (take 48 S)) ≡ false =
+        sym (ap valid_scalar dr) ∙ iff-false _ _ known.scalar_valid.ensures.value known.if-not-scalar_valid.is in
+    sym (vr-key _ _ S kc ∙ vp-bad-r (affine (os2i (take 48 (drop 1 known.args.public.now))) (os2i (drop 49 known.args.public.now))) (hash_int known.args.message.now) S known.ranges.signature-length vr)
+
+pub verifying-verify-returns-then-not-scalar_valid-2 {𝓁} : verifying-verify-returns-then-not-scalar_valid-2-goal {𝓁}
+verifying-verify-returns-then-not-scalar_valid-2 known =
+    let S = known.args.signature.now in
+    let kc : decode_check known.args.public.now ≡ true = known.decode_point.ensures.valid.0 known.if-not-decode_point.is in
+    let dr : eval known.borrow-from_bytes.new ≡ os2i (take 48 S) =
+        known.from_bytes.ensures.value ∙ ap os2i known.split_at-rb.ensures.front in
+    let ds : eval known.borrow-from_bytes-2.new ≡ os2i (drop 48 S) =
+        known.from_bytes-2.ensures.value ∙ ap os2i known.split_at-rb.ensures.rest in
+    let vr : valid_scalar (os2i (take 48 S)) ≡ true =
+        sym (ap valid_scalar dr) ∙ known.scalar_valid.ensures.value.0 known.if-not-scalar_valid.is in
+    let vs : valid_scalar (os2i (drop 48 S)) ≡ false =
+        sym (ap valid_scalar ds) ∙ iff-false _ _ known.scalar_valid-2.ensures.value known.if-not-scalar_valid-2.is in
+    sym (vr-key _ _ S kc ∙ vp-bad-s (affine (os2i (take 48 (drop 1 known.args.public.now))) (os2i (drop 49 known.args.public.now))) (hash_int known.args.message.now) S known.ranges.signature-length vr vs)
+
+pub verifying-verify-returns-then-not-to_affine {𝓁} : verifying-verify-returns-then-not-to_affine-goal {𝓁}
+verifying-verify-returns-then-not-to_affine known =
+    let P = known.args.public.now in
+    let M = known.args.message.now in
+    let S = known.args.signature.now in
+    let kc : decode_check P ≡ true = known.decode_point.ensures.valid.0 known.if-not-decode_point.is in
+    let dr : eval known.borrow-from_bytes.new ≡ os2i (take 48 S) =
+        known.from_bytes.ensures.value ∙ ap os2i known.split_at-rb.ensures.front in
+    let ds : eval known.borrow-from_bytes-2.new ≡ os2i (drop 48 S) =
+        known.from_bytes-2.ensures.value ∙ ap os2i known.split_at-rb.ensures.rest in
+    let vr : valid_scalar (os2i (take 48 S)) ≡ true =
+        sym (ap valid_scalar dr) ∙ known.scalar_valid.ensures.value.0 known.if-not-scalar_valid.is in
+    let vs : valid_scalar (os2i (drop 48 S)) ≡ true =
+        sym (ap valid_scalar ds) ∙ known.scalar_valid-2.ensures.value.0 known.if-not-scalar_valid-2.is in
+    let de0 : eval known.borrow-from_bytes-3.new ≡ hash_int M =
+        known.from_bytes-3.ensures.value ∙ ap os2i (known.split_at.ensures.rest ∙ known.sha384.ensures.value) in
+    let dem : neval known.borrow-to_montgomery-2.new ≡ hash_int M % n =
+        known.to_montgomery-2.ensures.value ∙ known.reduce_once.ensures.value ∙ ap (λ v. v % n) de0 in
+    let dw : neval known.borrow-invert.new ≡ ninv (os2i (drop 48 S)) =
+        known.invert.ensures.value ∙ ap ninv (known.to_montgomery.ensures.value ∙ ds) in
+    let du1 : eval known.borrow-from_montgomery.new ≡ nmul (hash_int M) (ninv (os2i (drop 48 S))) =
+        known.from_montgomery.ensures.value ∙ known.mul.ensures.value ∙ ap₂ nmul dem dw ∙ nmul-mod _ _ in
+    let du2 : eval known.borrow-from_montgomery-2.new ≡ nmul (os2i (take 48 S)) (ninv (os2i (drop 48 S))) =
+        known.from_montgomery-2.ensures.value ∙ known.mul-2.ensures.value ∙ ap₂ nmul (known.to_montgomery-3.ensures.value ∙ dr) dw in
+    let hp1 = known.scalar_mul.ensures.value ∙ ap₂ rcb_window_mul du1 (base {𝓁}) in
+    let hp2 = known.scalar_mul-2.ensures.value ∙ ap₂ rcb_window_mul du2 (known.decode_point.ensures.value known.if-not-decode_point.is) in
+    let R = known.borrow-add.new in
+    let hw = sym (known.add.ensures.value ∙ ap₂ rcb_add hp1 hp2) in
+    let hz : feval R.2 ≡ 0 = known.to_affine.ensures.infinity.0 known.if-not-to_affine.is in
+    sym (vr-sum P M S (feval R.0) (feval R.1) (feval R.2) kc known.ranges.signature-length vr vs hw
+      ∙ acc-infinity _ _ _ _ hz)
+
+pub verifying-verify-returns {𝓁} : verifying-verify-returns-goal {𝓁}
+verifying-verify-returns known =
+    let P = known.args.public.now in
+    let M = known.args.message.now in
+    let S = known.args.signature.now in
+    let kc : decode_check P ≡ true = known.decode_point.ensures.valid.0 known.if-not-decode_point.is in
+    let dr : eval known.borrow-from_bytes.new ≡ os2i (take 48 S) =
+        known.from_bytes.ensures.value ∙ ap os2i known.split_at-rb.ensures.front in
+    let ds : eval known.borrow-from_bytes-2.new ≡ os2i (drop 48 S) =
+        known.from_bytes-2.ensures.value ∙ ap os2i known.split_at-rb.ensures.rest in
+    let vr : valid_scalar (os2i (take 48 S)) ≡ true =
+        sym (ap valid_scalar dr) ∙ known.scalar_valid.ensures.value.0 known.if-not-scalar_valid.is in
+    let vs : valid_scalar (os2i (drop 48 S)) ≡ true =
+        sym (ap valid_scalar ds) ∙ known.scalar_valid-2.ensures.value.0 known.if-not-scalar_valid-2.is in
+    let de0 : eval known.borrow-from_bytes-3.new ≡ hash_int M =
+        known.from_bytes-3.ensures.value ∙ ap os2i (known.split_at.ensures.rest ∙ known.sha384.ensures.value) in
+    let dem : neval known.borrow-to_montgomery-2.new ≡ hash_int M % n =
+        known.to_montgomery-2.ensures.value ∙ known.reduce_once.ensures.value ∙ ap (λ v. v % n) de0 in
+    let dw : neval known.borrow-invert.new ≡ ninv (os2i (drop 48 S)) =
+        known.invert.ensures.value ∙ ap ninv (known.to_montgomery.ensures.value ∙ ds) in
+    let du1 : eval known.borrow-from_montgomery.new ≡ nmul (hash_int M) (ninv (os2i (drop 48 S))) =
+        known.from_montgomery.ensures.value ∙ known.mul.ensures.value ∙ ap₂ nmul dem dw ∙ nmul-mod _ _ in
+    let du2 : eval known.borrow-from_montgomery-2.new ≡ nmul (os2i (take 48 S)) (ninv (os2i (drop 48 S))) =
+        known.from_montgomery-2.ensures.value ∙ known.mul-2.ensures.value ∙ ap₂ nmul (known.to_montgomery-3.ensures.value ∙ dr) dw in
+    let hp1 = known.scalar_mul.ensures.value ∙ ap₂ rcb_window_mul du1 (base {𝓁}) in
+    let hp2 = known.scalar_mul-2.ensures.value ∙ ap₂ rcb_window_mul du2 (known.decode_point.ensures.value known.if-not-decode_point.is) in
+    let R = known.borrow-add.new in
+    let hw = sym (known.add.ensures.value ∙ ap₂ rcb_add hp1 hp2) in
+    let hz : feval R.2 ≢ 0 = λ z. absurd (grind (known.to_affine.ensures.infinity.1 z, known.if-not-to_affine.is)) in
+    let xv : eval known.borrow-to_affine.new ≡ fdiv (feval R.0) (feval R.2) = known.to_affine.ensures.x_value known.if-not-to_affine.is in
+    let xn : eval known.borrow-reduce_once-2.new ≡ fdiv (feval R.0) (feval R.2) % n =
+        known.reduce_once-2.ensures.value ∙ ap (λ v. v % n) xv in
+    let res : known.equal.result ≡ eqb (fdiv (feval R.0) (feval R.2) % n) (os2i (take 48 S)) =
+        iff-eqb _ _ _ known.equal.ensures.value ∙ ap₂ eqb xn dr in
+    res ∙ sym (vr-sum P M S (feval R.0) (feval R.1) (feval R.2) kc known.ranges.signature-length vr vs hw ∙ acc-ok _ _ _ _ hz)
+
+-- The same, of the twin's verify, given the RCB laws (lemmas/VerifyTwin.antt).
+
+pub verifying-verify-returns-then-not-decode_point-clause-twin {𝓁} : verifying-verify-returns-then-not-decode_point-clause-twin-goal {𝓁}
+verifying-verify-returns-then-not-decode_point-clause-twin known =
+    λ L. verifying-verify-returns-then-not-decode_point known
+      ∙ verify-is-twin L known.args.public.now known.args.message.now known.args.signature.now
+
+pub verifying-verify-returns-then-not-scalar_valid-clause-twin {𝓁} : verifying-verify-returns-then-not-scalar_valid-clause-twin-goal {𝓁}
+verifying-verify-returns-then-not-scalar_valid-clause-twin known =
+    λ L. verifying-verify-returns-then-not-scalar_valid known
+      ∙ verify-is-twin L known.args.public.now known.args.message.now known.args.signature.now
+
+pub verifying-verify-returns-then-not-scalar_valid-2-clause-twin {𝓁} : verifying-verify-returns-then-not-scalar_valid-2-clause-twin-goal {𝓁}
+verifying-verify-returns-then-not-scalar_valid-2-clause-twin known =
+    λ L. verifying-verify-returns-then-not-scalar_valid-2 known
+      ∙ verify-is-twin L known.args.public.now known.args.message.now known.args.signature.now
+
+pub verifying-verify-returns-then-not-to_affine-clause-twin {𝓁} : verifying-verify-returns-then-not-to_affine-clause-twin-goal {𝓁}
+verifying-verify-returns-then-not-to_affine-clause-twin known =
+    λ L. verifying-verify-returns-then-not-to_affine known
+      ∙ verify-is-twin L known.args.public.now known.args.message.now known.args.signature.now
+
+pub verifying-verify-returns-clause-twin {𝓁} : verifying-verify-returns-clause-twin-goal {𝓁}
+verifying-verify-returns-clause-twin known =
+    λ L. verifying-verify-returns known ∙ verify-is-twin L known.args.public.now known.args.message.now known.args.signature.now
+
+-- ---- The goals of verify_der.
+
+pub verifying-verify_der-returns-then-not-decode {𝓁} : verifying-verify_der-returns-then-not-decode-goal {𝓁}
+verifying-verify_der-returns-then-not-decode known =
+    elim (vd-cases known.args.public.now known.args.message.now known.args.der.now _ _ _ refl known.decode.ensures.value) [
+      inl a ↦ sym a.1
+    | inr b ↦ absurd (grind (b.0, known.if-not-decode.is))
+    ]
+
+pub verifying-verify_der-returns {𝓁} : verifying-verify_der-returns-goal {𝓁}
+verifying-verify_der-returns known =
+    elim (vd-cases known.args.public.now known.args.message.now known.args.der.now _ _ _ refl known.decode.ensures.value) [
+      inl a ↦ absurd (grind (a.0, known.if-not-decode.is))
+    | inr b ↦ known.verify.ensures.value ∙ sym b.1
+    ]
+
+pub verifying-verify_der-returns-then-not-decode-clause-twin {𝓁} : verifying-verify_der-returns-then-not-decode-clause-twin-goal {𝓁}
+verifying-verify_der-returns-then-not-decode-clause-twin known =
+    λ L. verifying-verify_der-returns-then-not-decode known
+      ∙ verify_der-is-twin L known.args.public.now known.args.message.now known.args.der.now
+
+pub verifying-verify_der-returns-clause-twin {𝓁} : verifying-verify_der-returns-clause-twin-goal {𝓁}
+verifying-verify_der-returns-clause-twin known =
+    λ L. verifying-verify_der-returns known ∙ verify_der-is-twin L known.args.public.now known.args.message.now known.args.der.now
+
+-- ---- The goal of public_key_valid.
+
+pub verifying-public_key_valid-returns {𝓁} : verifying-public_key_valid-returns-goal {𝓁}
+verifying-public_key_valid-returns known =
+    iff-same _ _ known.decode_point.ensures.valid ∙ sym (pkv-check known.args.public.now)
