@@ -355,8 +355,148 @@ def group_rcb():
     return write("Group.antt", lines, OUT_RCB)
 
 
+def der_int(x):
+    c = x.to_bytes(48, "big").lstrip(b"\0") or b"\0"
+    if c[0] >= 128:
+        c = b"\0" + c
+    return bytes([2, len(c)]) + c
+
+
+def der_signature(r, s):
+    body = der_int(r) + der_int(s)
+    return bytes([48, len(body)]) + body
+
+
+def scalar_mul(k, A):
+    """kA by double-and-add on the twin's affine points (None is the point at infinity)."""
+    R = None
+    for bit in bin(k)[2:] if k else "":
+        R = affine_add(R, R)
+        if bit == "1":
+            R = affine_add(R, A)
+    return R
+
+
+def lst(b):
+    return octets(b.hex())
+
+
+def ecdsa():
+    """RFC 6979 A.2.6's P-384 key and its SHA-384 signatures of "sample" and "test", as
+    theorems about the ECDSA twin (p384spec/specs/Ecdsa.antt). A whole signature is more than
+    the kernel computes under its default limit of steps, so each HMAC, hash and scalar
+    multiplication is a theorem of its own, by refl, and the signature's theorem puts them
+    together by `ap` along the twin's definitions, whose steps are functions for this."""
+    import hashlib
+    import hmac
+    key, signatures = vectors.ecdsa_rfc6979()
+    d = int(key["x"], 16)
+    Qx, Qy = int(key["Ux"], 16), int(key["Uy"], 16)
+    D, Q = d.to_bytes(48, "big"), bytes([4]) + Qx.to_bytes(48, "big") + Qy.to_bytes(48, "big")
+    G = (GX, GY)
+    lines = HEADER + [
+        "from Rattle.fips180.specs.Sha2 use sha384",
+        "from Rattle.fips180.specs.Hmac use hmac_sha384",
+        "from Rattle.p384spec.specs.Ecdsa use",
+        "    accept, attempt, candidate, der_decode, der_of_raw, drbg_e, drbg_f, drbg_g, first_some, raw_of, sign,",
+        "    sign_drbg, sign_hashed, signature_of, verify, verify_der, verify_point",
+        "from Rattle.p384spec.specs.P384 use Gx, Gy, Point, add, affine, decode_point, os2i, public_key, valid_scalar, window_mul",
+        "from Prim.Native.Nat use ℕ",
+        "from std.List use List",
+        "from std.Option use Option",
+        "from native.List use replicate",
+        "from std.Bool use cond, false, true",
+        "from std.List use [], ◌++◌, ◌∷◌",
+        "from std.Option use none, some",
+        "from std.Path use ap, ap₂, refl, ◌∙◌, ◌≡◌",
+        "",
+    ]
+    lines += theorem("rfc6979-key", "RFC 6979 A.2.6: the public key U of the private key x",
+                     f"public_key {lst(D)} ≡ some {lst(Q)}", "public_key window_mul")
+    hmac384 = lambda k, m: hmac.new(k, m, hashlib.sha384).digest()  # noqa: E731
+
+    def verify_pieces(name, hname, M, H, r, s, expect):
+        """Theorems for verify Q M (r ‖ s), with R = u1 G + u2 Q."""
+        e = int.from_bytes(H, "big")
+        w = pow(s, N - 2, N)
+        u1, u2 = e * w % N, r * w % N
+        P1, P2 = scalar_mul(u1, G), scalar_mul(u2, (Qx, Qy))
+        R = affine_add(P1, P2)
+        assert (R is not None and R[0] % N == r) == expect
+        out = []
+        out += theorem(f"{name}-u1G", "... u1 G", f"window_mul {hexa(u1)} (affine Gx Gy) ≡ {point(P1)}", "window_mul")
+        out += theorem(f"{name}-u2Q", "... u2 Q", f"window_mul {hexa(u2)} ({point((Qx, Qy))}) ≡ {point(P2)}", "window_mul")
+        sig = lst(r.to_bytes(48, "big") + s.to_bytes(48, "big"))
+        out += [f"-- ... and verify Q M (r ‖ s) is {str(expect).lower()}",
+                f"pub {name} : verify {lst(Q)} {lst(M)} {sig} ≡ {str(expect).lower()}",
+                "unfolding verify decode_point",
+                f"{name} =",
+                f"    ap (λ (h : List ℕ). verify_point ({point((Qx, Qy))}) (os2i h) {sig}) {hname}",
+                f"    ∙ ap (accept {hexa(r)}) (ap₂ add {name}-u1G {name}-u2Q)",
+                ""]
+        return out
+
+    for sig in signatures:
+        name = f"rfc6979-{sig['message']}"
+        M = sig["message"].encode()
+        H = hashlib.sha384(M).digest()
+        e = int.from_bytes(H, "big")
+        seed = D + (e % N).to_bytes(48, "big")
+        V0, K0 = bytes([1]) * 48, bytes(48)
+        K1 = hmac384(K0, V0 + b"\0" + seed)
+        V1 = hmac384(K1, V0)
+        K2 = hmac384(K1, V1 + b"\1" + seed)
+        V2 = hmac384(K2, V1)
+        V3 = hmac384(K2, V2)
+        k = int.from_bytes(V3, "big")
+        assert k == int(sig["k"], 16)
+        R = scalar_mul(k, G)
+        r, s = int(sig["r"], 16), int(sig["s"], 16)
+        assert R[0] % N == r and s == pow(k, N - 2, N) * (e + r * d) % N
+        RS = r.to_bytes(48, "big") + s.to_bytes(48, "big")
+        msg = f'RFC 6979 A.2.6, SHA-384, message "{sig["message"]}"'
+        lines += theorem(f"{name}-h", f"{msg}: h1 = SHA-384(M)", f"sha384 {lst(M)} ≡ {lst(H)}", "sha384 replicate")
+        lines += theorem(f"{name}-K1", "... RFC 6979 §3.2 step d: K", f"hmac_sha384 (replicate 48 0) (replicate 48 1 ++ (0 ∷ {lst(seed)})) ≡ {lst(K1)}", "hmac_sha384 replicate")
+        lines += theorem(f"{name}-V1", "... step e: V", f"hmac_sha384 {lst(K1)} (replicate 48 1) ≡ {lst(V1)}", "hmac_sha384 replicate")
+        lines += theorem(f"{name}-K2", "... step f: K", f"hmac_sha384 {lst(K1)} ({lst(V1)} ++ (1 ∷ {lst(seed)})) ≡ {lst(K2)}", "hmac_sha384 replicate")
+        lines += theorem(f"{name}-V2", "... step g: V", f"hmac_sha384 {lst(K2)} {lst(V1)} ≡ {lst(V2)}", "hmac_sha384 replicate")
+        lines += theorem(f"{name}-V3", "... step h: V, whose integer is k, RFC 6979's k", f"hmac_sha384 {lst(K2)} {lst(V2)} ≡ {lst(V3)}", "hmac_sha384 replicate")
+        lines += theorem(f"{name}-R", "... R = kG", f"window_mul {hexa(k)} (affine Gx Gy) ≡ {point(R)}", "window_mul")
+        nxt = f"(λ (V1 : List ℕ). attempt 3 {hexa(d)} {hexa(e)} (hmac_sha384 {lst(K2)} (V1 ++ [ 0 ])) (hmac_sha384 {lst(K2)} V1))"
+        lines += [f"-- {msg}: the signature (r, s), from the theorems above",
+                  f"pub {name}-sign : sign {lst(D)} {lst(M)} ≡ some {lst(RS)}",
+                  "unfolding sign",
+                  f"{name}-sign =",
+                  f"    ap (sign_hashed {hexa(d)}) {name}-h",
+                  f"    ∙ ap (sign_drbg {hexa(d)} {hexa(e)})",
+                  f"        (ap (drbg_e {lst(seed)}) {name}-K1 ∙ ap (drbg_f {lst(seed)} {lst(K1)}) {name}-V1",
+                  f"         ∙ ap (drbg_g {lst(V1)}) {name}-K2 ∙ ap (λ (v : List ℕ). ({lst(K2)}, v)) {name}-V2)",
+                  f"    ∙ ap (λ (o : Option (ℕ × ℕ)). cond (valid_scalar {hexa(d)}) (raw_of o) none)",
+                  f"        (ap (λ (v : List ℕ). candidate {hexa(d)} {hexa(e)} v {nxt}) {name}-V3",
+                  f"         ∙ ap (λ (R : Point). first_some (signature_of {hexa(d)} {hexa(e)} {hexa(k)} R) ({nxt} {lst(V3)})) {name}-R)",
+                  ""]
+        lines += verify_pieces(f"{name}-verify", f"{name}-h", M, H, r, s, True)
+        der = der_signature(r, s)
+        lines += theorem(f"{name}-der", "... its DER encoding", f"der_of_raw {lst(RS)} ≡ {lst(der)}", "der_of_raw")
+        lines += [f"-- ... which verifies too: the strict decoding gives r ‖ s back",
+                  f"pub {name}-verify-der : verify_der {lst(Q)} {lst(M)} {lst(der)} ≡ true",
+                  "unfolding verify_der",
+                  f"{name}-verify-der = {name}-verify",
+                  ""]
+    # The signature of "sample" checked against "test".
+    sample, test = signatures
+    M = test["message"].encode()
+    lines += verify_pieces("rfc6979-wrong-message", "rfc6979-test-h", M, hashlib.sha384(M).digest(),
+                           int(sample["r"], 16), int(sample["s"], 16), False)
+    der = bytes.fromhex(der_signature(int(sample["r"], 16), int(sample["s"], 16)).hex())
+    ber = der[:1] + bytes([0x81]) + der[1:]
+    lines += theorem("rfc6979-ber-length", "the signature of \"sample\" with the SEQUENCE's length in long form is not DER",
+                     f"der_decode {lst(ber)} ≡ none", "der_decode")
+    return write("Ecdsa.antt", lines)
+
+
 def main():
-    counts = {"Cavp.antt": cavp(), "Group.antt": group(), "Der.antt": der()}
+    counts = {"Cavp.antt": cavp(), "Group.antt": group(), "Der.antt": der(), "Ecdsa.antt": ecdsa()}
     tests = vectors.wycheproof()
     parts = [tests[i:i + 100] for i in range(0, len(tests), 100)]
     for i, part in enumerate(parts, 1):

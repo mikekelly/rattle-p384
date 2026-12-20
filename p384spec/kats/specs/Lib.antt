@@ -1,6 +1,7 @@
 pub mod Cavp
 pub mod Group
 pub mod Der
+pub mod Ecdsa
 pub mod Wycheproof1
 pub mod Wycheproof2
 pub mod Wycheproof3

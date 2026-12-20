@@ -39,17 +39,24 @@ abbrev pub bits2octets : List ℕ → List ℕ
 bits2octets h1 = i2os 48 (os2i h1 % n)
 
 -- RFC 6979 §3.2 steps b to g: from the private key x and h1 = H(m), the state (K, V) of
--- HMAC_DRBG before its first output.
+-- HMAC_DRBG before its first output. Steps b and c: V = 0x01 0x01 … and K = 0x00 0x00 …,
+-- 48 octets each; d: K = HMAC_K(V ‖ 0x00 ‖ int2octets(x) ‖ bits2octets(h1)); e: V = HMAC_K(V);
+-- f: K = HMAC_K(V ‖ 0x01 ‖ int2octets(x) ‖ bits2octets(h1)); g: V = HMAC_K(V). One function per
+-- step, each given the HMAC of the step before, so that the KATs can check each HMAC alone.
+abbrev pub drbg_g : List ℕ → List ℕ → List ℕ × List ℕ
+drbg_g V K = (K, hmac_sha384 K V)
+
+abbrev pub drbg_f : List ℕ → List ℕ → List ℕ → List ℕ × List ℕ
+drbg_f seed K V = drbg_g V (hmac_sha384 K (V ++ (1 ∷ seed)))
+
+abbrev pub drbg_e : List ℕ → List ℕ → List ℕ × List ℕ
+drbg_e seed K = drbg_f seed K (hmac_sha384 K (replicate 48 1))
+
+abbrev pub drbg_d : List ℕ → List ℕ × List ℕ
+drbg_d seed = drbg_e seed (hmac_sha384 (replicate 48 0) (replicate 48 1 ++ (0 ∷ seed)))
+
 abbrev pub drbg_init : ℕ → List ℕ → List ℕ × List ℕ
-drbg_init x h1 =
-    let seed = int2octets x ++ bits2octets h1 in
-    let V = replicate 48 1 in
-    let K = replicate 48 0 in
-    let K1 = hmac_sha384 K (V ++ (0 ∷ seed)) in
-    let V1 = hmac_sha384 K1 V in
-    let K2 = hmac_sha384 K1 (V1 ++ (1 ∷ seed)) in
-    let V2 = hmac_sha384 K2 V1 in
-    (K2, V2)
+drbg_init x h1 = drbg_d (int2octets x ++ bits2octets h1)
 
 -- The x-coordinate of R modulo n, which is r (FIPS 186-5 §6.4.1 steps 7 to 9); 0 for the
 -- point at infinity, which no k in [1, n − 1] gives, and which the signing then retries as
@@ -58,24 +65,31 @@ abbrev pub x_mod_n : Point → ℕ
 x_mod_n infinity = 0
 x_mod_n (affine x y) = x % n
 
--- FIPS 186-5 §6.4.1 step 10: s = k⁻¹ (e + r d) mod n, the inverse by ModN's ninv.
-abbrev pub s_of : ℕ → ℕ → ℕ → ℕ → ℕ
-s_of k e r d = nmul (ninv k) (nadd e (nmul r d))
+-- FIPS 186-5 §6.4.1 steps 7 to 11 for the candidate k, with R = kG: the signature (r, s),
+-- s = k⁻¹ (e + r d) mod n with the inverse by ModN's ninv; none if k is not in [1, n − 1],
+-- r = 0 or s = 0.
+abbrev pub signature_of : ℕ → ℕ → ℕ → Point → Option (ℕ × ℕ)
+signature_of d e k R =
+    let r = x_mod_n R in
+    let s = nmul (ninv k) (nadd e (nmul r d)) in
+    cond (valid_scalar k && not (eqb r 0) && not (eqb s 0)) (some (r, s)) none
+
+-- The first of two answers that is not none.
+abbrev pub first_some : Option (ℕ × ℕ) → Option (ℕ × ℕ) → Option (ℕ × ℕ)
+first_some none b = b
+first_some (some a) b = some a
 
 -- RFC 6979 §3.2 step h, with §3.4: at most c candidates. Each sets V = HMAC_K(V), one block
 -- being enough since qlen = hlen, and takes k = bits2int(V), the integer of V. If k is in
 -- [1, n − 1] and gives r ≠ 0 and s ≠ 0, the signature is (r, s); otherwise
 -- K = HMAC_K(V ‖ 0x00), V = HMAC_K(V), and the next candidate.
+abbrev pub candidate : ℕ → ℕ → List ℕ → (List ℕ → Option (ℕ × ℕ)) → Option (ℕ × ℕ)
+candidate d e V1 next = first_some (signature_of d e (os2i V1) (window_mul (os2i V1) (affine Gx Gy))) (next V1)
+
 abbrev pub attempt : ℕ → ℕ → ℕ → List ℕ → List ℕ → Option (ℕ × ℕ)
 attempt zero d e K V = none
 attempt (suc c) d e K V =
-    let V1 = hmac_sha384 K V in
-    let k = os2i V1 in
-    let r = x_mod_n (window_mul k (affine Gx Gy)) in
-    let s = s_of k e r d in
-    cond (valid_scalar k && not (eqb r 0) && not (eqb s 0))
-      (some (r, s))
-      (attempt c d e (hmac_sha384 K (V1 ++ [ 0 ])) (hmac_sha384 K V1))
+    candidate d e (hmac_sha384 K V) (λ V1. attempt c d e (hmac_sha384 K (V1 ++ [ 0 ])) (hmac_sha384 K V1))
 
 abbrev pub attempts : ℕ
 attempts = 4
@@ -85,38 +99,48 @@ attempts = 4
 abbrev pub raw_signature : ℕ → ℕ → List ℕ
 raw_signature r s = i2os 48 r ++ i2os 48 s
 
--- Signature generation (FIPS 186-5 §6.4.1) with RFC 6979's k: the signature of the message
--- M under the private key whose 48 octets are `secret`, as 96 octets; none if d is not in
--- [1, n − 1] (FIPS 186-5 §6.4.1 asks a valid d) or if every candidate fails.
+abbrev pub raw_of : Option (ℕ × ℕ) → Option (List ℕ)
+raw_of none = none
+raw_of (some rs) = some (raw_signature rs.0 rs.1)
+
+-- Signature generation (FIPS 186-5 §6.4.1) with RFC 6979's k, for the private key d and
+-- the hash h1 of the message: none if d is not in [1, n − 1] (FIPS 186-5 §6.4.1 asks a
+-- valid d) or if every candidate fails.
+abbrev pub sign_drbg : ℕ → ℕ → List ℕ × List ℕ → Option (List ℕ)
+sign_drbg d e KV = cond (valid_scalar d) (raw_of (attempt attempts d e KV.0 KV.1)) none
+
+abbrev pub sign_hashed : ℕ → List ℕ → Option (List ℕ)
+sign_hashed d h1 = sign_drbg d (os2i h1) (drbg_init d h1)
+
+-- The signature of the message M under the private key whose 48 octets are `secret`, as 96
+-- octets r ‖ s.
 unfoldable pub sign : List ℕ → List ℕ → Option (List ℕ)
-sign secret M =
-    let d = os2i secret in
-    let h1 = sha384 M in
-    let KV = drbg_init d h1 in
-    cond (valid_scalar d)
-      (elim (attempt attempts d (os2i h1) KV.0 KV.1) [ none ↦ none | some rs ↦ some (raw_signature rs.0 rs.1) ])
-      none
+sign secret M = sign_hashed (os2i secret) (sha384 M)
+
+-- FIPS 186-5 §6.4.2 steps 7 to 9: R = u1 G + u2 Q is rejected if it is the point at infinity,
+-- and the signature is accepted exactly when x_R mod n is r.
+abbrev pub accept : ℕ → Point → Bool
+accept r infinity = false
+accept r (affine x y) = eqb (x % n) r
+
+-- Steps 5 to 7: w = s⁻¹ mod n, u1 = e w mod n, u2 = r w mod n, and R.
+abbrev pub sum_of : Point → ℕ → ℕ → ℕ → Point
+sum_of Q e r w = add (window_mul (nmul e w) (affine Gx Gy)) (window_mul (nmul r w) Q)
+
+-- Step 1 (r and s in [1, n − 1]) and the rest, for a validated public key Q, the message's
+-- hash integer e and the 96 octets of the signature.
+abbrev pub verify_point : Point → ℕ → List ℕ → Bool
+verify_point Q e sig =
+    let r = os2i (take 48 sig) in
+    let s = os2i (drop 48 sig) in
+    cond (eqb (length sig) 96 && valid_scalar r && valid_scalar s) (accept r (sum_of Q e r (ninv s))) false
 
 -- Signature verification (FIPS 186-5 §6.4.2) of the 96 octets `sig` = r ‖ s for the message M
 -- under the public key Q, encoded as `decode_point` takes it and validated by it (SP 800-186
--- Appendix D.1.1.1: on the curve, coordinates below p, not the point at infinity). Step 1:
--- r and s in [1, n − 1]; steps 2 to 4: e; step 5: w = s⁻¹ mod n; step 6: u1 = e w and
--- u2 = r w mod n; step 7: R = u1 G + u2 Q, rejected if it is the point at infinity; steps 8
--- and 9: accepted exactly when x_R mod n is r.
+-- Appendix D.1.1.1: on the curve, coordinates below p, not the point at infinity); steps 2
+-- to 4 are e, the integer of SHA-384(M).
 unfoldable pub verify : List ℕ → List ℕ → List ℕ → Bool
-verify public M sig =
-    let r = os2i (take 48 sig) in
-    let s = os2i (drop 48 sig) in
-    elim (decode_point public) [
-      none ↦ false
-    | some Q ↦
-        cond (eqb (length sig) 96 && valid_scalar r && valid_scalar s)
-          (let e = hash_int M in
-           let w = ninv s in
-           let R = add (window_mul (nmul e w) (affine Gx Gy)) (window_mul (nmul r w) Q) in
-           elim R [ infinity ↦ false | affine x y ↦ eqb (x % n) r ])
-          false
-    ]
+verify public M sig = elim (decode_point public) [ none ↦ false | some Q ↦ verify_point Q (hash_int M) sig ]
 
 -- DER (X.690 §8.3 and §10): an INTEGER's contents are the shortest two's-complement octets
 -- of the value. For 0 ≤ x < 256^48: its 48 big-endian octets without the leading zeros (one
