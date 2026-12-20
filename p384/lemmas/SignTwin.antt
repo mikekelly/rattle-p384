@@ -1,0 +1,67 @@
+-- From the code's specification of signing to the twin's, given `RcbLaws` (Twin.antt), which
+-- is not proved here.
+--
+-- sign_rcb (specs/Ecdsa.antt) is the twin's sign with kG computed as the code does it:
+-- kG_rcb k = proj_to_affine (rcb_window_mul k (Gx, Gy, 1)). Given `RcbLaws`, that is the
+-- twin's window_mul k (affine Gx Gy) for every k (window-good and to-affine of Twin.antt,
+-- from the base point's coordinates standing for G), so each candidate, each attempt and the
+-- signature agree.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from std.Bool use cond, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none
+from Rattle.fips180.specs.Sha2 use sha384
+from Rattle.fips180.specs.Hmac use hmac_sha384
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.p384spec.specs.P384 use Gx, Gy, Point, affine, fdiv, finv, fmul, on_curve, os2i, p, valid_scalar, window_mul
+from Rattle.p384spec.specs.Ecdsa use attempt, candidate, drbg_init, first_some, raw_of, sign, signature_of
+from Rattle.p384.specs.Ecdsa use attempt_rcb, candidate_rcb, kG_rcb, sign_rcb
+from Rattle.p384.specs.Rcb use proj_to_affine, rcb_window_mul
+from Rattle.p384.specs.Lemmas.Twin use RcbLaws, good, to-affine, window-good
+
+-- (x, y, 1) stands for (x, y), for x and y below p (as Twin.antt's fdiv-one and base-good).
+fdiv-one : (x : ℕ) → x < p → fdiv x 1 ≡ x
+fdiv-one x h =
+    let one : finv 1 ≡ 1 = refl in
+    ap (fmul x) one ∙ omega h
+
+base-good : good (Gx, Gy, 1) (affine Gx Gy)
+base-good =
+    let c : on_curve Gx Gy ≡ true = refl in
+    let hx : Gx < p = omega in
+    let hy : Gy < p = omega in
+    ((hx, hy, omega), (λ e. absurd (cc e), fdiv-one Gx hx, fdiv-one Gy hy), (hx, hy, c))
+
+-- The code's kG is the twin's, given RcbLaws.
+pub kG-is-twin : (L : RcbLaws) (k : ℕ) → kG_rcb k ≡ window_mul k (affine Gx Gy)
+kG-is-twin L k =
+    let g = window-good L k _ _ base-good in
+    to-affine _ _ g.1
+
+-- So are the attempts, by induction on their number.
+pub attempt-is-twin : (L : RcbLaws) (c d e : ℕ) (K V : List ℕ) → attempt_rcb c d e K V ≡ attempt c d e K V
+attempt-is-twin L zero d e K V = refl
+attempt-is-twin L (suc c) d e K V =
+    let V1 = hmac_sha384 K V in
+    ap₂ first_some
+      (ap (signature_of d e (os2i V1)) (kG-is-twin L (os2i V1)))
+      (attempt-is-twin L c d e (hmac_sha384 K (V1 ++ [ 0 ])) (hmac_sha384 K V1))
+
+sign_rcb-unfold : (s M : List ℕ)
+    → sign_rcb s M ≡ cond (valid_scalar (os2i s)) (raw_of (attempt_rcb 4 (os2i s) (os2i (sha384 M)) (drbg_init (os2i s) (sha384 M)).0 (drbg_init (os2i s) (sha384 M)).1)) none
+unfolding sign_rcb
+sign_rcb-unfold s M = refl
+
+sign-unfold : (s M : List ℕ)
+    → sign s M ≡ cond (valid_scalar (os2i s)) (raw_of (attempt 4 (os2i s) (os2i (sha384 M)) (drbg_init (os2i s) (sha384 M)).0 (drbg_init (os2i s) (sha384 M)).1)) none
+unfolding sign
+sign-unfold s M = refl
+
+-- The code's signing is the twin's, given RcbLaws.
+pub sign-is-twin : (L : RcbLaws) (s M : List ℕ) → sign_rcb s M ≡ sign s M
+sign-is-twin L s M =
+    let KV = drbg_init (os2i s) (sha384 M) in
+    sign_rcb-unfold s M
+    ∙ ap (λ o. cond (valid_scalar (os2i s)) (raw_of o) none) (attempt-is-twin L 4 (os2i s) (os2i (sha384 M)) KV.0 KV.1)
+    ∙ sym (sign-unfold s M)

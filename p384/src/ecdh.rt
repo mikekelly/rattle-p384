@@ -23,7 +23,7 @@ ghost { from Rattle.p384.specs.Lemmas.Twin use RcbLaws };
 
 /// Whether the scalar's integer is in [1, n − 1] (SP 800-56A §5.6.1.2). The two tests are
 /// masks and a subtraction with borrow; their answer is returned, and so is public.
-fn scalar_valid(k: &fe) -> bool
+pub fn scalar_valid(k: &fe) -> bool
     ensures { (result ≡ true) ↔ (twin.valid_scalar (specs.eval k.now) ≡ true) }
 {
     let n: fe = field::N;
@@ -93,7 +93,7 @@ fn decode_point(q: &mut point, peer: &[u8; 97]) -> bool
 /// The affine coordinates of (X : Y : Z), as numbers below p outside the Montgomery domain:
 /// x = X/Z and y = Y/Z, with 1/Z = Z^(p − 2). False, and nothing to read, if Z = 0: the
 /// point at infinity.
-fn to_affine(x: &mut fe, y: &mut fe, r: &point) -> bool
+pub fn to_affine(x: &mut fe, y: &mut fe, r: &point) -> bool
     requires { specs.in_range3 r.now }
     ensures infinity { (result ≡ false) ↔ (specs.feval r.now.2 ≡ 0) }
     ensures x_value { (result ≡ true) → (specs.eval x.new ≡ twin.fdiv (specs.feval r.now.0) (specs.feval r.now.2)) }

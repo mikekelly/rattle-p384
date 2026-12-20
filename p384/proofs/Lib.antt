@@ -19,5 +19,6 @@ pub mod Window
 pub mod Ecdh
 pub mod Der
 pub mod DerCode
+pub mod Signing
 
 pub ruleset default_tactic = (with_elements, bit_laws, elements)

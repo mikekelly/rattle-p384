@@ -28,5 +28,6 @@ mod curve;
 mod scalar;
 mod ecdh;
 mod der;
+mod signing;
 
 pub use ecdh::{ecdh, public_key};
