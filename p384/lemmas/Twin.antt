@@ -1,4 +1,4 @@
--- From the code's specification to the twin, up to the theorem of Renes, Costello and Batina.
+-- From the code's specification to the twin, given `RcbLaws`, which is not proved here.
 --
 -- The code is proved to compute public_key_rcb and ecdh_rcb (specs/Ecdh.antt): the twin's
 -- public_key and ecdh with the scalar multiplication done by the RCB formulas in projective
@@ -6,11 +6,19 @@
 -- whose scalar multiplication is done by the affine group law of SP 800-186 Appendix A.1.1,
 -- for every input, given `RcbLaws`: that one RCB addition or doubling of coordinates below p
 -- standing for points of the curve gives coordinates below p standing for their sum, which is
--- again a point of the curve. That is
--- the RCB paper's Theorem 1 for these formulas, with the closure of the group law; it rests on p
--- being prime and on the curve having no point of order 2, and it is not proved here
--- (docs/SPEC-REVIEW.md). Everything else is: the tables, the digits, the selection by digit,
--- the windows, the decoding and the encodings agree.
+-- again a point of the curve.
+--
+-- `RcbLaws` is more than the paper's result. Renes, Costello and Batina (EUROCRYPT 2016,
+-- ePrint 2015/1060) show in §3, from Bosma and Lenstra's Theorem 2, that their addition law
+-- is complete on a prime-order curve, which P-384 is (so it has no point of order 2), and give
+-- the a = −3 formulas as Algorithms 4 and 6. `RcbLaws` asks further that the chains as
+-- transcribed here compute that law, that the twin's representation holds (Z ≠ 0 with X/Z and
+-- Y/Z the canonical residues of the sum, or (0 : Y : 0) with Y ≠ 0), that every coordinate is
+-- below p, and that the sum is a point of the curve, which is closure of the group law. It
+-- rests on p being prime and on the curve having no point of order 2. An independent review
+-- checked it symbolically and numerically outside AnTT (docs/SPEC-REVIEW.md); AnTT has not.
+-- Everything else is proved: the tables, the digits, the selection by digit, the windows,
+-- the decoding and the encodings agree.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from native.Bool use eqb, leb, ltb

@@ -18,7 +18,8 @@ eval f = limb f 0 + 2 ^ 64 * limb f 1 + 2 ^ 128 * limb f 2 + 2 ^ 192 * limb f 3 
 abbrev pub eval7 : List ℕ → ℕ
 eval7 f = eval f + 2 ^ 384 * limb f 6
 
--- R⁻¹ mod p, for R = 2^384: proofs/Montgomery.antt checks that R · R_inv mod p is 1.
+-- R⁻¹ mod p, for R = 2^384. That R · R_inv mod p is 1 is checked where it is used: by `omega`,
+-- in reduce-R of proofs/Arith.antt, the last step of mont-compose.
 abbrev pub R_inv : ℕ
 R_inv = 0x14000000140000000c00000002fffffffcfffffffafffffffbfffffffdffffffebffffffd8ffffffe100000006
 

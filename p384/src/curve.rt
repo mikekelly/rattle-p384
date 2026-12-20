@@ -1,8 +1,14 @@
 // Ported from AUCurves, p384-safe-rust/src/g1_a3_extracted.rs (AUCurves f1df41d1d9c2): Rust
 // that Rocq extracted from AUCurves' a = −3 specialisations of the complete projective formulas
-// of Renes, Costello and Batina (2015), Algorithms 4 (addition) and 6 (doubling). Copyright (c)
-// 2021 Concordium Blockchain Research Center Aarhus, MIT License (third_party/aucurves/LICENSE).
-// Modified for Rattle, 2026-12-20: see docs/PORTING.md.
+// of Renes, Costello and Batina (EUROCRYPT 2016), Algorithms 4 (addition) and 6 (doubling).
+// Copyright (c) 2021 Concordium Blockchain Research Center Aarhus. AUCurves' repository is
+// under the MIT License (third_party/aucurves/LICENSE), and the p384-safe-rust crate's manifest
+// declares Apache-2.0 (third_party/aucurves/LICENSE-APACHE); this file is distributed under
+// both, and keeps both notices.
+// Changed for rattle-p384 on 2026-12-20: the byte buffers and raw-pointer calls became six-word
+// field elements and calls of fiat's functions, the arguments are read-only, and contracts were
+// added; the field operations, their operands and their order are unchanged. docs/PORTING.md
+// lists every change.
 
 //! Points of P-384 in homogeneous projective coordinates (X : Y : Z), each coordinate a field
 //! element in the Montgomery domain; the point at infinity is (0 : 1 : 0). The addition and

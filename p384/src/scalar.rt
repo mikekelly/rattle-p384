@@ -1,8 +1,14 @@
 // Ported from AUCurves, p384-safe-rust/src/group.rs (AUCurves f1df41d1d9c2): g1_scalar_mul,
 // the constant-time variable-base scalar multiplication by a fixed 4-bit window, with
-// g1_identity, var_digit, ct_eq_mask and ct_select_limbs_mask, which it calls. Copyright (c)
-// 2021 Concordium Blockchain Research Center Aarhus, MIT License (third_party/aucurves/LICENSE).
-// Modified for Rattle, 2026-12-20: see docs/PORTING.md.
+// g1_identity, var_digit, ct_eq_mask and ct_select_limbs_mask, which it calls.
+// Copyright (c) 2021 Concordium Blockchain Research Center Aarhus. AUCurves' repository is
+// under the MIT License (third_party/aucurves/LICENSE), and the p384-safe-rust crate's manifest
+// declares Apache-2.0 (third_party/aucurves/LICENSE-APACHE); this file is distributed under
+// both, and keeps both notices.
+// Changed for rattle-p384 on 2026-12-20: the window width is fixed at 4, var_digit reads its
+// four bits with one shift and mask, ct_select_limbs_mask's loop is written out, the table's
+// entries are copied before they are written, and contracts were added. docs/PORTING.md lists
+// every change.
 
 //! k · P for a scalar k below 2^384, held as six little-endian words, by a fixed window of 4
 //! bits from the top: a table of 1P to 15P, then for each of the 96 digits of k, from the most

@@ -4,7 +4,9 @@
 a reader has to trust. It was written for this repository from the standards, section by
 section; nothing in it is transliterated from another implementation. This page compares each
 definition with its source, says where it departs from the text and why, and lists the evidence
-beyond the reading.
+beyond the reading. The twin states the mathematical inputs and outputs of the functions; what
+the standards ask of an implementation beyond them, such as destroying intermediate values,
+it does not state (departure 6).
 
 The sources, as read (their hashes are in [SOURCES.md](../SOURCES.md)):
 
@@ -32,13 +34,34 @@ The sources, as read (their hashes are in [SOURCES.md](../SOURCES.md)):
   each of Wycheproof's 790 tests with raw points, `ecdh` gives the shared secret where the test
   is valid and `none` where it is invalid or merely acceptable (790); G is on the curve,
   `window_mul n G` is the point at infinity, and `window_mul (n − 1) G` is −G (3). AnTT's
-  kernel runs the twin, a whole scalar multiplication by the affine group law with an
-  inversion per operation, on each; all 843 check in about 25 s.
-- **842 more about the code's specification** (`p384/kats/`): the same CAVP and Wycheproof
+  kernel runs the twin on each: for a public key, a valid peer and nG and (n − 1)G, a whole
+  scalar multiplication by the affine group law with an inversion per operation; for a peer
+  that fails validation, only the checks, since the twin stops before multiplying; for G on
+  the curve, the curve's equation alone. All 843 check in about 25 s.
+- **859 more about the code's specification** (`p384/kats/`): the same CAVP and Wycheproof
   statements of `public_key_rcb` and `ecdh_rcb` (`p384/specs/Ecdh.antt`), which compute the
   scalar multiplication by the RCB formulas in projective coordinates, and nG = O and
-  (n − 1)G = −G by those formulas, whose last step adds −G and G. So the affine form and the
-  projective one agree on all 815 inputs.
+  (n − 1)G = −G by those formulas. n ends in the hex digit 3, so the last step of nG adds 3G
+  to (n − 3)G = −3G. So the affine form and the projective one agree on all 815 inputs. Since
+  `proj_to_affine` reads any triple with Z = 0 as the point at infinity, (0 : 0 : 0) included,
+  17 more state what `RcbLaws` asks, on given points (`p384/kats/specs/Group.antt`): nG is
+  (0 : Y : 0) with 0 < Y < p; G + (−G), as (x : y : 1) and scaled, is such a triple too; sums
+  with the point at infinity written as (0 : −1 : 0) and (0 : 2^255 − 19 : 0), and G + 2G with
+  both scaled, have coordinates below p that stand for the twin's sum; and on G, on a point
+  with x = 0 and on Wycheproof tcId 585's point with y = 1, each scaled, the doubling and the
+  addition of the point to itself both stand for the twin's double, and give the same affine
+  point.
+- **An independent review**, outside AnTT and not part of this repository, checked `RcbLaws`
+  and `GroupLaws` and found both true: the 43 and 34 operations of `p384/specs/Rcb.antt`,
+  read as integer polynomials and reduced by the curve equation, give the chord and tangent
+  results (for distinct x, Z3 = (u − x)³ y(P − Q), which is not 0 since P − Q is finite and
+  P-384 has no point of order 2), (0 : Y : 0) with Y ≠ 0 for inverse pairs, and the identity
+  cases; the formulas are homogeneous, so this extends to every scaling that `good` allows;
+  gcd(x³ − 3x + b, x^p − x) = 1, so no point has y = 0. Numerically, against independent
+  affine arithmetic: 48,720 projective additions and 4,872 doublings of 1,218 points, scaled
+  and special ones included, with the full `good` relation; 10,000 associativity checks; and
+  821 scalar multiplications against binary double-and-add. This is evidence for the two
+  hypotheses, not a proof of them.
 - **Planted bugs in the twin**, each refused by `bazel build //p384spec/kats`: b with its last
   digit changed; the chord's x-coordinate without its `− x2`; the tangent's with 3x1 for 2x1;
   the table's doubling reading the entry after the right one.
@@ -95,10 +118,18 @@ The sources, as read (their hashes are in [SOURCES.md](../SOURCES.md)):
    laws hold of `add` by its definition, and commutativity is not needed.
 4. **Only the uncompressed form decodes.** SEC 1 §2.3.4 also decodes the single octet 00 (as
    O) and compressed points (02 or 03, then X). RFC 9846 §4.3.8.2 fixes the uncompressed form
-   for TLS 1.3, and the code takes exactly 97 octets, so the twin decodes nothing else; on
-   Wycheproof's one compressed point, which it marks "acceptable", the twin says `none`.
+   for TLS 1.3, and the code takes exactly 97 octets, so the twin decodes nothing else. On
+   Wycheproof's two compressed points, one that it marks "acceptable" and one off the curve
+   that it marks "invalid", the twin says `none`.
 5. **Validity of the private key is checked.** SP 800-56A's primitive assumes a valid d; the
    twin's `ecdh` and `public_key` say `none` for d = 0 or d ≥ n, as the code returns false.
+6. **Intermediate values are not destroyed.** SP 800-56A Rev. 3 §5.7.1.2 has the
+   intermediate values of the computation destroyed, P included: in step 2 when P is the
+   point at infinity, and in step 4 before Z is output. The twin models the
+   primitive's mathematical inputs and output only, and the code does not implement those
+   steps: like its sources, it leaves its temporaries on the stack. Nothing here is proved or
+   tested about them, so this repository does not claim operational compliance with
+   SP 800-56A.
 
 ## From the twin to the code
 
@@ -116,10 +147,16 @@ that arithmetic in the twin's terms, and the contracts cite it:
   `public_key_rcb s ≡ public_key s` for every s and M, given `RcbLaws`: that one RCB addition or
   doubling of coordinates below p that stand for points of the curve gives coordinates below p
   that stand for the twin's sum or double, again a point of the curve. (The bound matters:
-  without it, (0 : p : 0) would stand for the point at infinity although p is 0 in GF(p).) That is the RCB paper's Theorem 1 for these formulas,
-  together with closure; for P-384 it rests on p being prime and on the curve having no point
-  of order 2 (x³ − 3x + b has no root modulo p), and it is not proved here. With both
-  `RcbLaws` and `GroupLaws`, the code computes the x-coordinate of dQ as SEC 1 defines dQ.
+  without it, (0 : p : 0) would stand for the point at infinity although p is 0 in GF(p).)
+  Renes, Costello and Batina (EUROCRYPT 2016, ePrint 2015/1060) argue in §3, from Bosma and
+  Lenstra's Theorem 2, that their addition law is complete on a curve with no point of order 2,
+  and give it for a = −3 as Algorithms 4 and 6. `RcbLaws` asks more than that result: that
+  the chains as transcribed compute the law, that the results are in the twin's
+  representation (Z ≠ 0 with X/Z and Y/Z the canonical residues, or (0 : Y : 0) with Y ≠ 0)
+  with every coordinate below p, and closure. For P-384 it rests on p being prime and on the
+  curve having no point of order 2 (x³ − 3x + b has no root modulo p), and it is not proved
+  here; the independent review above is the evidence for it. With both `RcbLaws` and
+  `GroupLaws`, the code computes the x-coordinate of dQ as SEC 1 defines dQ.
 
 So the claims stack up like this:
 
@@ -128,5 +165,7 @@ So the claims stack up like this:
 | The code's `public_key` and `ecdh` compute `public_key_rcb` and `ecdh_rcb` | Proved (the contracts) |
 | `public_key_rcb` and `ecdh_rcb` equal the twin's `public_key` and `ecdh` | Proved given `RcbLaws`; checked by `refl` on 815 inputs (both forms' KATs) |
 | The twin's `window_mul k P` is `mul k P`, P added to itself k times | Proved given `GroupLaws` |
-| `RcbLaws` and `GroupLaws` | Not proved: theorems of the RCB paper and of elliptic curves, which need p prime and no point of order 2 |
+| `RcbLaws` | Not proved. It needs p prime and no point of order 2, which the completeness of the RCB addition law requires; instances on 14 given inputs are proved by `refl`, and an independent review checked it outside AnTT |
+| `GroupLaws` | Not proved. Closure and associativity of the addition on a nonsingular curve's points, which hold whether or not the curve has a point of order 2; checked numerically by the independent review |
+| The code destroys its intermediate values (SP 800-56A §5.7.1.2, steps 2 and 4) | Not implemented: departure 6 |
 | The twin says what the standards say | Reviewed, above |

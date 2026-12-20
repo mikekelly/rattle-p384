@@ -1,8 +1,9 @@
 -- Points in homogeneous projective coordinates, and the complete formulas of Renes, Costello and
--- Batina (2015) for a = −3 (Algorithm 4, addition; Algorithm 6, doubling), as AUCurves' Rocq
--- extracted them: each step one field operation of the twin, on the elements that the code's
--- words stand for, in the extracted order and with its names. The code is proved to compute
--- these; that they compute the twin's group law is a theorem of the paper (docs/PORTING.md).
+-- Batina (EUROCRYPT 2016, ePrint 2015/1060) for a = −3 (Algorithm 4, addition; Algorithm 6,
+-- doubling), as AUCurves' Rocq extracted them: each step one field operation of the twin, on
+-- the elements that the code's words stand for, in the extracted order and with its names. The
+-- code is proved to compute these. That they compute the twin's group law is `RcbLaws`
+-- (p384/lemmas/Twin.antt), which the paper's §3 supports and which is not proved here.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌
 from native.Bool use eqb
@@ -26,7 +27,7 @@ feval3 P = (feval P.0, feval P.1, feval P.2)
 abbrev pub in_range3 : List ℕ × List ℕ × List ℕ → Type 0
 in_range3 P = (eval P.0 < p) × (eval P.1 < p) × (eval P.2 < p)
 
--- RCB 2015 Algorithm 4: (X1 : Y1 : Z1) + (X2 : Y2 : Z2), for a = −3.
+-- RCB Algorithm 4: (X1 : Y1 : Z1) + (X2 : Y2 : Z2), for a = −3.
 abbrev pub rcb_add : ProjPoint → ProjPoint → ProjPoint
 rcb_add P Q =
     let X1 = P.0 in
@@ -81,7 +82,7 @@ rcb_add P Q =
     let Z3 = fadd p5 p6 in
     (X3, Y3, Z3)
 
--- RCB 2015 Algorithm 6: 2 (X1 : Y1 : Z1), for a = −3.
+-- RCB Algorithm 6: 2 (X1 : Y1 : Z1), for a = −3.
 abbrev pub rcb_double : ProjPoint → ProjPoint
 rcb_double P =
     let X1 = P.0 in

@@ -11,7 +11,7 @@ The library `p384` has three origins:
   `p384-safe-rust` at commit `f1df41d1d9c2`
   ([third_party/aucurves/p384-safe-rust/](../third_party/aucurves/p384-safe-rust/)): the
   point addition and doubling from `src/g1_a3_extracted.rs`, Rust that Rocq extracted for the
-  a = −3 complete formulas of Renes, Costello and Batina (2015), Algorithms 4 and 6; and the
+  a = −3 complete formulas of Renes, Costello and Batina (EUROCRYPT 2016), Algorithms 4 and 6; and the
   scalar multiplication from `src/group.rs`, the hand-written constant-time 4-bit window
   `g1_scalar_mul`, with the helpers that it calls and the Montgomery-domain constants.
 - **Written here**, with no source to port: the inversion by Fermat's little theorem, the
@@ -20,10 +20,18 @@ The library `p384` has three origins:
 
 The port keeps the sources' names, statements and order wherever it can, so that the two can
 be read side by side. What changed, and why, follows. `python3 -I tools/check_port.py` checks
-the structural claims below mechanically: that fiat's square is its mul, that the port's
-rounds, final reduction, addition, subtraction and `nonzero` are fiat's statements (rounds 2 to
-6 up to renaming), and that the port's point formulas make the extracted code's field
-operations on the same operands in the same order.
+some of the claims below mechanically, as a comparison of text; its docstring says exactly what
+it compares and what it leaves out. For fiat, it inlines the port's calls of `mul_round0`,
+`mul_round` and `reduce` (each round's loads of the accumulator replaced by the words that the
+round before returned, in the order returned) and compares each of `mul`, `add`, `sub` and
+`nonzero` so rebuilt with fiat's function, statement by statement, the stores to `out1`
+included, up to a consistent renaming of variables; and fiat's square with its mul. For
+AUCurves, every line of the two extracted point functions and of the port's must be of a known
+form, and it compares their field operations with operands and order (43 and 34), their
+variables, which coordinate each input is read from and each output written from, and the
+`cB` literal with `B_MONT`. It does not compare fiat's helpers (`addcarryx_u64` and the
+others, described in the table below), the constants other than `B_MONT` (whose values are
+proved), or the scalar multiplication; those were compared by reading.
 
 ## What the sources claim, and what this port relies on
 
@@ -38,12 +46,19 @@ does not say what is proved in Rocq. The headers of its source files do:
 
 - `g1_a3_extracted.rs`: "Emitted by Rocq from the borrow-checked rust_cmd_ed bodies
   `p384_g1_add_a3_body` / `p384_g1_double_a3_body` … (borrow certificates … Qed)", the a = −3
-  specialisations of RCB 2015 Algorithms 4 and 6, "derived in Rocq by
+  specialisations of RCB Algorithms 4 and 6, "derived in Rocq by
   `src/Bedrock/Group/CurveAdd/CurveAddA3.v` and `…/CurveDoubleA3.v` and proved equal to the
   general-a chain at a = −3 by `src/Bedrock/Group/CurveAdd/CurveA3Equiv.v`". So, as AUCurves
   states it: the extracted text is the printout of a Rocq term that passed its borrow
   checker, and the a = −3 chains of field operations equal the general-a chain (RCB
-  Algorithm 1) as polynomial identities.
+  Algorithm 1). That holds as a polynomial identity for the addition, but not for the
+  doubling on every input: the independent review found that the general-a addition of P to
+  itself and the a = −3 doubling agree in X and Y, and that their Z differ by
+  6Y(X³ − 3XZ² + bZ³ − Y²Z), which is 0 on the curve and not off it: for (0 : 1 : 1), the
+  general addition gives Z = 2 + 6b and the doubling Z = 8. The equality that this repository
+  needs, on points of the curve, holds.
+  The Rocq sources were not inspected (below), so what `CurveA3Equiv.v` proves, and under
+  which hypothesis, is not known here.
 - `group.rs`: `g1_add_a3` and `g1_double_a3` are "transcribed from the Rupicola derivations"
   above; `g1_add_general_a` is "a line-by-line transcription of the Qed-proved bedrock2
   function body in `src/Bedrock/Curve/P256_G1_Add_Spec.v`"; the curve constants "are validated
@@ -58,9 +73,13 @@ does not say what is proved in Rocq. The headers of its source files do:
 The Rocq sources that these headers cite (`src/Bedrock/…`) are not in the snapshot pinned in
 [SOURCES.md](../SOURCES.md), so the statements above are AUCurves', quoted, and were not
 checked. In particular nothing in the snapshot states that the RCB formulas compute the group
-law; that is the theorem of the RCB paper. This port proves the code equal to the twin's
-transcription of the extracted chains (`p384/specs/Rcb.antt`), and, separately, that the
-whole ECDH equals the twin's affine one given that theorem (README, "What is proved").
+law. The RCB paper (Renes, Costello and Batina, EUROCRYPT 2016, ePrint 2015/1060) argues in
+§3, from Bosma and Lenstra's Theorem 2, that the addition law is complete when the curve has
+no point of order 2, and gives the a = −3 formulas as Algorithms 4 and 6. This port proves the
+code equal to the twin's transcription of the extracted chains (`p384/specs/Rcb.antt`), and,
+separately, that the whole ECDH equals the twin's affine one given `RcbLaws`, which asks more
+than the paper's result: that the transcribed chains compute the law, in the twin's
+representation, with coordinates below p (README, "What is proved").
 
 ## fiat-crypto's field (`p384/src/fiat.rt`)
 
@@ -121,7 +140,7 @@ product is at most 2^64 − 2, which `mulx_u64` ensures.
 - **Comparisons** (`field::lt`, `field::equal`): the borrow out of a subtraction, by fiat's
   `subborrowx_u64`, for x < p, y < p and d < n; and equality of two canonical elements as a
   difference that is zero.
-- **The interface** (`ecdh.rs`): `public_key` and `ecdh` as SP 800-56A §5.6.1.2 and §5.7.1.2
+- **The interface** (`ecdh.rt`): `public_key` and `ecdh` as SP 800-56A §5.6.1.2 and §5.7.1.2
   and SEC 1 §2.3.3–§2.3.4 say, with partial public-key validation (SP 800-186 D.1.1.1). They
   write zeros when they return false.
 
@@ -132,13 +151,13 @@ are secret: fiat's arithmetic has no branch and no data-dependent index; the sel
 masks (`cmovznz_u64`, `ct_select_limbs_mask`); the table entry for a digit is chosen by a scan
 of all 15 entries with `ct_eq_mask`, so the addresses read do not depend on the digit; the
 digit is read from word i / 16 of the scalar, i being a loop counter; the inversion is a fixed
-chain. There is no division in the code.
+chain. The source divides only by constants, of loop counters: i / 16 and i % 16 for the digit,
+j / 2 and j % 2 for the table (`scalar.rt`).
 
-Three branches depend on secret data, each on a bit that the function returns: whether d is
-in [1, n − 1] (`public_key` and `ecdh` stop early when it is not), whether the result of the
-scalar multiplication is the point at infinity (`to_affine`), and, in `ecdh`, whether the
-peer's point is valid (public). Timing therefore reveals whether a call fails, which its
-result reveals anyway.
+In the source, two branches depend on secret data: on whether d is in [1, n − 1]
+(`public_key` stops early when it is not, and `ecdh` when d is not valid or the peer's point,
+which is public, is not), and on whether the result of the scalar multiplication is the point
+at infinity (`to_affine`).
 
 The machine code of the driver built here (`bazel-bin/cli/p384cli`, SHA-256
 `f919f4995f460a66dc667b6a327f3f2de933c5db8b328399026dcae636e7c195`) was read, function by
@@ -146,11 +165,12 @@ function: `fiat::mul_round` and `fiat::add` have no conditional jump; `fiat::mul
 `curve::add` and `curve::double` have one each, the check of the stack's limit at entry; the
 conditional jumps of `scalar::scalar_mul` compare loop counters (the table's j, the window's i,
 the scan's j) and the stack's limit, and the scan's selections are vector XORs and ANDs (`vxorps`, `vandps`); there
-is no `div` or `idiv` in any `p384::` function. Not done: a mechanical check of secret-dependent
+is no `div` or `idiv` instruction in any `p384::` function. Not done: a mechanical check of secret-dependent
 timing (with a tool such as Valgrind's memcheck on secrets marked undefined), and a check of
 the functions that the compiler inlined into the driver (`public_key`, `ecdh`,
-`decode_point`). Wipes are not attempted: like its sources, the code leaves its temporaries on
-the stack.
+`decode_point`). None of this is an analysis of what timing reveals. Wipes are not attempted:
+like its sources, the code leaves its temporaries on the stack, so the destruction of
+intermediate values in SP 800-56A Rev. 3 §5.7.1.2 (steps 2 and 4) is not implemented.
 
 ## Rust habits that cost time
 

@@ -9,11 +9,14 @@
 //!
 //! Each is proved to compute its counterpart in p384/specs/Ecdh.antt: the P-384 twin's
 //! (p384spec/specs/P384.antt), with the scalar multiplication done by the code's formulas, the
-//! complete formulas of Renes, Costello and Batina in projective coordinates. A second clause
-//! states the twin's own answer, given `RcbLaws` (p384/lemmas/Twin.antt): that those formulas
-//! compute the twin's affine group law, which is RCB 2015's theorem and is not proved here.
-//! These two functions are the library's whole interface: the modules that implement them are
-//! private.
+//! complete formulas of Renes, Costello and Batina (EUROCRYPT 2016, Algorithms 4 and 6) in
+//! projective coordinates. A second clause states the twin's own answer, given `RcbLaws`
+//! (p384/lemmas/Twin.antt): that those formulas, on coordinates below p, compute the twin's
+//! affine group law. The twin computes dQ by a 4-bit window, which is proved to be Q added to
+//! itself d times, SEC 1's dQ, given `GroupLaws` (p384spec/lemmas/Window.antt): closure and
+//! associativity of the affine addition. Neither `RcbLaws` nor `GroupLaws` is proved here, and
+//! nothing is proved about timing. These two functions are the library's whole interface: the
+//! modules that implement them are private.
 
 #![targets("x86_64-linux")]
 #![total]

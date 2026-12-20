@@ -3,9 +3,9 @@
 Fetched on 20 December 2026, pinned to these commits. SHA-256 of each file follows.
 
 - `third_party/fiat-crypto/`: https://github.com/mit-plv/fiat-crypto, commit 88d4884b1206, `fiat-rust/src/p384_64.rs` and `p384_scalar_64.rs` (Rust generated from Coq-verified templates: word-by-word Montgomery arithmetic modulo p and modulo the group order n), with `COPYRIGHT` and its three licence files. MIT OR Apache-2.0 OR BSD-1-Clause.
-- `third_party/aucurves/`: https://github.com/AU-COBRA/AUCurves, commit f1df41d1d9c2, `p384-safe-rust/` (README, Cargo.toml, `src/`) and `LICENSE`: P-384 group arithmetic, including Rust extracted from Rocq for the a = −3 complete formulas of Renes, Costello and Batina (2015). MIT.
+- `third_party/aucurves/`: https://github.com/AU-COBRA/AUCurves, commit f1df41d1d9c2, `p384-safe-rust/` (README, Cargo.toml, `src/`) and `LICENSE`: P-384 group arithmetic, including Rust extracted from Rocq for the a = −3 complete formulas of Renes, Costello and Batina (below). The repository's `LICENSE` is MIT; the crate's `Cargo.toml` declares `license = "Apache-2.0"`. `LICENSE-APACHE` is the Apache License 2.0 as published at https://www.apache.org/licenses/LICENSE-2.0.txt, added here because of that declaration; it is not a file of AUCurves.
 - `testdata/wycheproof/`: https://github.com/C2SP/wycheproof, commit cb2308fa39a7, `testvectors_v1/ecdh_secp384r1_ecpoint_test.json` and `ecdh_secp384r1_test.json`, with Wycheproof's `LICENSE`. Apache License 2.0. The tests use the first. The second, with public keys wrapped in SubjectPublicKeyInfo, is kept but not used: its valid tests are the first file's, with the same keys, points and shared secrets (checked), and its other tests are about the ASN.1 encoding and explicit curve parameters, which this library does not parse.
-- `testdata/cavp/ecccdhtestvectors.zip`: NIST CAVP, https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Algorithm-Validation-Program/documents/components/ecccdhtestvectors.zip (`KAS_ECC_CDH_PrimitiveTest.txt`, 2012), the ECC CDH primitive tests, including P-384. From the National Institute of Standards and Technology.
+- `testdata/cavp/ecccdhtestvectors.zip`: NIST CAVP, https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Algorithm-Validation-Program/documents/components/ecccdhtestvectors.zip (`KAS_ECC_CDH_PrimitiveTest.txt`, 2012), the ECC CDH primitive tests, including P-384. From the National Institute of Standards and Technology; NIST's distribution statement for such data, quoted from https://www.nist.gov/open/license, is in `third_party/nist/NOTICE.txt`.
 - Read and cited, not copied (the twin is written from these; docs/SPEC-REVIEW.md cites their
   sections): NIST SP 800-186 (February 2023), https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-186.pdf;
   NIST SP 800-56A Rev. 3 (April 2018), https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-56Ar3.pdf;
@@ -13,6 +13,15 @@ Fetched on 20 December 2026, pinned to these commits. SHA-256 of each file follo
   SEC 1 version 2.0 (May 21, 2009), https://www.secg.org/sec1-v2.pdf;
   RFC 9846 and RFC 10024, https://www.rfc-editor.org/rfc/rfc9846.txt and https://www.rfc-editor.org/rfc/rfc10024.txt.
   The hashes below are of the files as read, fetched on 20 December 2026.
+- Cited, not pinned: Joost Renes, Craig Costello and Lejla Batina, "Complete addition formulas
+  for prime order elliptic curves", EUROCRYPT 2016 (LNCS 9665, Springer);
+  IACR ePrint 2015/1060, https://eprint.iacr.org/2015/1060. This repository cites its §3, where
+  the completeness of the addition law, on curves with no point of order 2, rests on Bosma and
+  Lenstra's Theorem 2 (W. Bosma and H. W. Lenstra Jr., "Complete systems of two addition laws
+  for elliptic curves", Journal of Number Theory 53, 1995), and its Algorithms 4 and 6, the
+  formulas for a = −3. The paper proves that addition law; `RcbLaws` (p384/lemmas/Twin.antt)
+  also asks that the transcribed chains compute it in the twin's representation, with every
+  coordinate below p, which is this repository's obligation, not the paper's.
 - Tools of the tests, not pinned in this repository: OpenSSL 3.5.5 and pyca/cryptography 46.0.5 (tests/openssl.py).
 
 ```
@@ -23,6 +32,7 @@ Fetched on 20 December 2026, pinned to these commits. SHA-256 of each file follo
 f52d2dc1312383cfe9436c24d10301be4a968826102183d5ed9055edf07d0c4b  third_party/fiat-crypto/p384_64.rs
 1b56a244228f49fbcd98382b6388c3ee9070d448c3c2670fb515f13db8d00412  third_party/fiat-crypto/p384_scalar_64.rs
 5a2a86baa5fa5b69be64b293ac245848bb96c50191e10efd47e4ba72dcb4ed80  third_party/aucurves/LICENSE
+cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30  third_party/aucurves/LICENSE-APACHE
 4eac5cef894e4da106897b9ae481a6cfb9b98a80f73fca82a9e7dfa7ef906265  third_party/aucurves/p384-safe-rust/Cargo.toml
 73856fb3ea481cfb527ed8494b9fdaa13a6a0b9c08ad36a86298da3c91de20a9  third_party/aucurves/p384-safe-rust/README.md
 51e60abbfab9cdc33590b02804a8249ec13795b77a8d736a2153da671a976587  third_party/aucurves/p384-safe-rust/src/extracted_leaves.rs

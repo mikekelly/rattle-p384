@@ -1,8 +1,16 @@
-//! GF(p) beyond fiat's operations: the Montgomery constants, conversions into and out of the
-//! Montgomery domain (by fiat's multiplication), inversion by Fermat's little theorem, the
-//! big-endian bytes of SEC 1, and the comparisons that validation needs. None of this is
-//! ported: fiat's to_bytes and from_bytes are little-endian, and AUCurves inverts by
-//! Bernstein–Yang divsteps; docs/PORTING.md says why each was replaced.
+// Written for rattle-p384, except the Montgomery-domain constants ONE_MONT, A_MONT, B_MONT,
+// GX_MONT and GY_MONT, which are AUCurves' (p384-safe-rust/src/group.rs, AUCurves
+// f1df41d1d9c2), copied unchanged on 2026-12-20 apart from their u64 suffixes.
+// Copyright (c) 2021 Concordium Blockchain Research Center Aarhus. AUCurves' repository is
+// under the MIT License (third_party/aucurves/LICENSE), and the p384-safe-rust crate's manifest
+// declares Apache-2.0 (third_party/aucurves/LICENSE-APACHE); those constants are
+// distributed under both, and keep both notices.
+
+//! GF(p) beyond fiat's operations: the Montgomery constants (AUCurves'), conversions into and
+//! out of the Montgomery domain (by fiat's multiplication), inversion by Fermat's little
+//! theorem, the big-endian bytes of SEC 1, and the comparisons that validation needs. Apart from
+//! the constants, none of this is ported: fiat's to_bytes and from_bytes are little-endian, and
+//! AUCurves inverts by Bernstein–Yang divsteps; docs/PORTING.md says why each was replaced.
 
 use crate::fiat::{self, fe};
 

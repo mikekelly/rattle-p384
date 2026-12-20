@@ -14,14 +14,17 @@ fiat-crypto
 
 AUCurves
   https://github.com/AU-COBRA/AUCurves, commit f1df41d1d9c2
-  Copyright (c) 2021 Concordium Blockchain Research Center Aarhus. MIT License:
-  third_party/aucurves/LICENSE (the p384-safe-rust crate's Cargo.toml says Apache-2.0)
+  Copyright (c) 2021 Concordium Blockchain Research Center Aarhus.
+  The repository is under the MIT License (third_party/aucurves/LICENSE); the p384-safe-rust
+  crate's Cargo.toml declares Apache-2.0 (third_party/aucurves/LICENSE-APACHE). The material
+  below is distributed under both, keeping both notices.
   - p384/src/curve.rt is ported from p384-safe-rust/src/g1_a3_extracted.rs, Rust that Rocq
-    extracted for the a = -3 complete formulas of Renes, Costello and Batina (2015).
+    extracted for the a = -3 complete formulas of Renes, Costello and Batina (EUROCRYPT 2016).
   - p384/src/scalar.rt is ported from p384-safe-rust/src/group.rs (g1_scalar_mul, var_digit,
     ct_eq_mask, ct_select_limbs_mask, g1_identity), and p384/src/field.rt and ecdh.rt take
     from it the Montgomery-domain constants and the on-curve check.
-    All are modified for Rattle: docs/PORTING.md lists the changes.
+    All were changed for rattle-p384 on 20 December 2026: each file's header says how, and
+    docs/PORTING.md lists the changes.
 
 rattle-x25519
   https://github.com/mikekelly/rattle-x25519. Copyright (c) 2026 Mike Kelly. MIT License.
@@ -38,6 +41,9 @@ Rattle
 Test vectors
   - testdata/wycheproof: C2SP Wycheproof, Copyright 2016-2026 The Wycheproof Authors.
     Apache License 2.0: testdata/wycheproof/LICENSE.
-  - testdata/cavp: from the National Institute of Standards and Technology's Cryptographic
-    Algorithm Validation Program.
-  - p384spec/kats and p384/kats state these vectors as theorems (tools/antt_kats.py).
+  - testdata/cavp/ecccdhtestvectors.zip: from the National Institute of Standards and
+    Technology's Cryptographic Algorithm Validation Program, unchanged. NIST's distribution
+    statement for data that is not Standard Reference Data is in third_party/nist/NOTICE.txt.
+  - p384spec/kats and p384/kats state the Wycheproof vectors and the CAVP P-384 vectors as
+    AnTT theorems (tools/antt_kats.py), converted on 20 December 2026 without changing their
+    values.

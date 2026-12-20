@@ -3,10 +3,22 @@
 The NIST P-384 curve (secp384r1) in [Rattle](https://github.com/anthropics/rattle), starting
 with ECDH as TLS 1.3 uses it, as in the SecP384r1MLKEM1024 hybrid of RFC 10024. The field
 arithmetic is ported from fiat-crypto's Coq-generated Rust, the point arithmetic from AUCurves'
-Rocq-extracted complete formulas of Renes, Costello and Batina (2015) and its constant-time
-4-bit window, and the result is proved in AnTT, Rattle's proof assistant, against a
-specification written from SP 800-186, SP 800-56A and SEC 1. ECDSA will come later in this
-repository.
+Rocq-extracted complete formulas of Renes, Costello and Batina (EUROCRYPT 2016) and its
+constant-time 4-bit window. Its contracts are proved in AnTT, Rattle's proof assistant, against
+a specification written from SP 800-186, SP 800-56A and SEC 1, up to the two hypotheses below.
+ECDSA will come later in this repository.
+
+**Verification status.** The implementation is proved in AnTT to compute the specified
+projective formulas, validation checks and encodings (`p384/specs/`), for every input. Its
+equivalence to the affine P-384 specification (the twin, `p384spec/specs/P384.antt`) is proved
+assuming `RcbLaws`: that the RCB formulas, on coordinates below p, compute the affine group
+law. The twin computes dQ by a 4-bit window, and that window's equivalence to scalar
+multiplication as SEC 1 defines it, Q added to itself d times, is proved assuming `GroupLaws`:
+closure and associativity of the affine addition. Neither hypothesis is proved in this
+repository. An independent review found both true by symbolic and numerical checks outside
+AnTT ([docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md#evidence-beyond-the-reading)); that is evidence,
+not proof. Constant-time execution is not proved, and neither is the destruction of
+intermediate values that SP 800-56A asks for: the code leaves them on the stack.
 
 ```rust
 pub fn public_key(secret: &[u8; 48], public: &mut [u8; 97]) -> bool
@@ -20,9 +32,10 @@ gives, since G has prime order n). `ecdh` gives the shared secret Z, the x-coord
 octets, leading zeros kept, for the peer's public key Q in the same 97-octet form. It returns
 false, and writes 48 zeros, if d is 0 or not below n, if Q fails validation (the first octet is
 not 04, x or y is not below p, or (x, y) is not on the curve), or if dQ is the point at
-infinity. Both are deterministic: the caller supplies d. These two are the library's whole
-interface; the modules that implement them, whose field and point functions have
-preconditions, are private.
+infinity. Both are deterministic: the caller supplies d. Check the Boolean, not the output:
+a valid shared secret can be 48 zero octets (Wycheproof tcId 3 is one), the same as the
+output on failure. These two are the library's whole interface; the modules that implement
+them, whose field and point functions have preconditions, are private.
 
 **In TLS** (RFC 9846 §4.3.8.2 and §7.4.2), make your share with `public_key` from a secret drawn
 uniformly from [1, n − 1] by an approved generator, and take the peer's share with `ecdh`. A
@@ -44,9 +57,10 @@ links the library into a whole program whose MIR has no undefined behavior for a
 whose executable refines that MIR, by Rattle's
 [backend theorem](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/backend/refinement/README.md),
 under Rattle's [threat model](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md):
-every run of the executable corresponds to a run of the MIR, with the same system calls, unless
-the process is killed or aborts for lack of a resource, which the theorem allows at any call
-(stack, for one). That executable is the one that the tests run. The driver's own behavior, from
+every fair run of the executable corresponds to a fair run of its MIR, unless the process is
+killed, each thread making the same system calls apart from the runtime's own for memory,
+threads and waiting, which the theorem leaves out. The theorem also allows an abort for lack
+of a resource at any call (stack, for one). That executable is the one that the tests run. The driver's own behavior, from
 request to response, has no functional contract; the tests check it.
 
 The contracts of the two functions, as built (`p384/src/ecdh.rt`):
@@ -67,27 +81,44 @@ pub fn ecdh(secret: &[u8; 48], peer: &[u8; 97], shared: &mut [u8; 48]) -> bool
 
 `twin.public_key` and `twin.ecdh` are the twin's (`p384spec/specs/P384.antt`): SP 800-56A's key
 pair and CDH primitive with SEC 1's encodings and SP 800-186's validation, the scalar multiple
-computed by the affine group law. `specs.public_key_rcb` and `specs.ecdh_rcb`
-(`p384/specs/Ecdh.antt`) are the same functions with the scalar multiple computed as the code
-computes it: the same 4-bit window, over the RCB formulas in projective coordinates
-(`p384/specs/Rcb.antt`), then one division by Z. `RcbLaws` (`p384/lemmas/Twin.antt`) says that
-one RCB addition or doubling of coordinates below p standing for points of the curve gives
-coordinates below p standing for their sum, or double, under the twin's group law. That is the RCB paper's theorem; it needs p prime and no
-point of order 2, and it is **not proved** here. So the first clause is unconditional and the
-second holds if the RCB theorem does.
+computed by a 4-bit window over the affine group law. `specs.public_key_rcb` and
+`specs.ecdh_rcb` (`p384/specs/Ecdh.antt`) are the same functions with the scalar multiple
+computed as the code computes it: the same 4-bit window, over the RCB formulas in projective
+coordinates (`p384/specs/Rcb.antt`), then one division by Z. So the first clause is
+unconditional. Two hypotheses stand between it and SEC 1's dQ, and **neither is proved** here:
+
+- `RcbLaws` (`p384/lemmas/Twin.antt`), which the `twin` clause assumes: one RCB addition or
+  doubling of coordinates below p standing for points of the curve gives coordinates below p
+  standing for their sum, or double, under the twin's group law. Renes, Costello and Batina
+  (EUROCRYPT 2016, ePrint 2015/1060) argue in §3, from Bosma and Lenstra's Theorem 2, that
+  their addition law is complete on curves with no point of order 2, such as P-384, and give
+  its a = −3 form as Algorithms 4 and 6. `RcbLaws` asks more: that the chains as transcribed
+  compute that law, that the results are in the twin's representation (X/Z and Y/Z the
+  canonical residues, or (0 : Y : 0) with Y ≠ 0), every coordinate below p, and that the sum
+  is a point of the curve. It needs p prime and no point of order 2.
+- `GroupLaws` (`p384spec/lemmas/Window.antt`): the sum of two points of the curve is one, and
+  the twin's addition is associative on them. Given it, the twin's window computes dQ as SEC 1
+  defines it, Q added to itself d times. The `twin` clause does not assume it: it states the
+  window's answer.
+
+An independent review checked both outside AnTT: the transcribed chains symbolically, as
+polynomials reduced by the curve equation, and both numerically (48,720 projective additions
+and 4,872 doublings checked against independent affine arithmetic, 10,000 associativity
+checks, and 821 scalar multiplications against binary double-and-add). It found both true.
+That is evidence, not proof.
 
 | Claim | Status | Where |
 |---|---|---|
 | `public_key` and `ecdh` compute `public_key_rcb` and `ecdh_rcb` for every input, writing zeros when they return false | **Proved** | `p384/src/ecdh.rt`, `p384/proofs/Ecdh.antt` |
 | `public_key_rcb` and `ecdh_rcb` are the twin's `public_key` and `ecdh` for every input, given `RcbLaws`: the tables, digits, selections, windows, decoding and encodings agree (so `public_key` and `ecdh` satisfy their `twin` clauses) | **Proved**, given `RcbLaws` | `p384/lemmas/Twin.antt` |
-| `RcbLaws`: the RCB formulas for a = −3 compute the group law on points of P-384 (RCB 2015, Theorem 1, with closure) | **Not proved.** Needs Fermat's little theorem for p (so p prime), the absence of points of order 2, and polynomial identities modulo the curve equation. Evidence: the 815 inputs below on which both forms give the same answers, by `refl` | [docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md) |
+| `RcbLaws`: the RCB formulas for a = −3, as transcribed, compute the twin's group law on points of P-384, in the twin's representation, with coordinates below p, and the sum is a point of the curve. The RCB paper's §3 gives the completeness of the addition law; the transcription, the representation, the bounds and closure are this repository's obligations | **Not proved.** Needs Fermat's little theorem for p (so p prime), the absence of points of order 2, and polynomial identities modulo the curve equation. Evidence: the 815 inputs below on which both forms give the same answers, by `refl`; 14 instances of its conclusion on given points, by `refl`; an independent review's checks outside AnTT | [docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md) |
 | The twin's `window_mul k P` (the window method) is `mul k P` (P added to itself k times, SEC 1 §2.2.1's definition of kP), for every k below 2^384 and point P of the curve, given `GroupLaws` (closure and associativity of the addition on the curve's points) | **Proved**, given `GroupLaws`, which is not proved | `p384spec/lemmas/Window.antt` |
 | The scalar multiplication `scalar_mul` computes `rcb_window_mul` of the scalar's integer and the point's elements: its table, its digits from the scalar's words, its scan of the table by masks and its windows are the twin's (loop invariants) | **Proved** | `p384/src/scalar.rt`, `p384/proofs/Window.antt`, `Tables.antt`, `Masks.antt`, `Scalar.antt` |
 | The point formulas `curve::add` and `curve::double` compute `rcb_add` and `rcb_double`: each of their 43 and 34 field operations is the twin's operation on the elements that its words stand for | **Proved** | `p384/src/curve.rt` |
 | Decoding and validation: `decode_point` accepts 97 octets exactly when the twin's checks hold (first octet 04, x < p, y < p, on the curve), and then gives (x : y : 1) in the Montgomery domain; the private key is accepted exactly when it is in [1, n − 1]; `to_affine` gives X/Z and Y/Z, or reports Z = 0; the encodings are SEC 1's | **Proved** | `p384/src/ecdh.rt`, `p384/src/field.rt`, `p384/proofs/Bytes.antt` |
 | The field: fiat's `mul`, `square`, `add` and `sub` take words below p to words below p, and compute `a · b · R⁻¹`, `(a + b)`, `(a + p − b)` modulo p, with R⁻¹ = 2^−384 mod p written out; and so the twin's `fmul`, `fadd` and `fsub` on the elements that the words stand for. Each round of the Montgomery multiplication is proved to add a row and a multiple of p and divide by 2^64. `to_montgomery`, `from_montgomery`, the inversion (`invert` gives the twin's `finv`, x^(p − 2), by a chain of 385 squarings and 14 multiplications), the big-endian conversions and the comparisons are proved too | **Proved** | `p384/src/fiat.rt`, `p384/src/field.rt`, `p384/proofs/Fiat.antt`, `Mont.antt`, `Arith.antt`, `Field.antt` |
 | All of `p384` is `#[total]`: no panic, every index in bounds, every loop terminates, no arithmetic overflows (fiat's additions of top words included). Every precondition, words below p and points in range, is a `requires`, proved at every call | **Proved** | `p384/src/`, `p384/proofs/` |
-| The twin gives the published answers: all 25 CAVP P-384 vectors (public key and shared secret), all 790 Wycheproof tests of the raw-point file, G on the curve, nG = O and (n − 1)G = −G. The code's specification gives the same answers on the same 815 inputs, and the same nG and (n − 1)G | **Proved**, by `refl`: AnTT's kernel runs the twin, in `bazel build //p384spec/kats //p384/kats` | `p384spec/kats/`, `p384/kats/` |
+| The twin gives the published answers: all 25 CAVP P-384 vectors (public key and shared secret), all 790 Wycheproof tests of the raw-point file, G on the curve, nG = O and (n − 1)G = −G. The code's specification gives the same answers on the same 815 inputs, and the same nG and (n − 1)G. On 14 given inputs it gives what `RcbLaws` asks, coordinates below p standing for the twin's sum (nG as (0 : Y : 0) with Y ≠ 0, G + (−G), the point at infinity and points scaled by constants, and the doubling and self-addition of three points, among them one with x = 0 and one with y = 1); and on those three points its doubling and its addition of the point to itself give the same affine point | **Proved**, by `refl`: AnTT's kernel runs the twin, in `bazel build //p384spec/kats //p384/kats` | `p384spec/kats/`, `p384/kats/` |
 | The twin says what SP 800-186, SP 800-56A, SEC 1 and RFC 9846 say | **Reviewed** line by line | [docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md) |
 | The test driver, linked with `p384`, is a whole program whose MIR has no undefined behavior for any input, and whose executable refines that MIR, up to the aborts for lack of a resource that the backend theorem allows | **Proved**: the driver's verdict | `cli/` |
 | The driver parses requests, prints answers in hex, exits 2 at a malformed request and 1 at input that is not UTF-8, and prints `invalid` when a function returns false (and not the zeros, which only the proof covers) | **Tested only** | `tests/` |
@@ -111,6 +142,11 @@ All run on the verified driver, `bazel-bin/cli/p384cli`, and all pass.
   acceptable are answered `invalid` by the driver, since they are not 97 octets (see "The
   driver" below). Private keys, Wycheproof's big-endian integers of up to 49 octets, are given
   as 48 octets; all are below 2^384.
+- `tests/validation.py`: what those two leave out. CAVP's first vector with each of the 256
+  first octets: 04 gives the shared secret, and the other 255 are rejected (every Wycheproof
+  point of 97 octets starts with 04). Wycheproof tcId 585, the point with y = 1, is accepted,
+  and rejected with y written as p + 1, which is 1 modulo p (every Wycheproof point with a
+  coordinate of p or more is off the curve even reduced modulo p). 258 requests.
 - `tests/openssl.py`: interoperability with OpenSSL 3.5.5 through pyca/cryptography 46, on
   random keys from Python's `random` (seeded): both public keys and the shared secret both ways,
   and OpenSSL's exchange with the driver's public keys; per round also a random point off the
@@ -150,18 +186,23 @@ built with proofs and then, by a temporary `proved = False` target, without them
 Four bugs planted in the twin (b, the chord, the tangent, the table) each failed its KATs
 ([docs/SPEC-REVIEW.md](docs/SPEC-REVIEW.md)).
 
-## Constant time
+## Constant time, and what is left in memory
 
 Rattle makes no claim about timing, and nothing here proves one. The port keeps its sources'
 branch-free shape on secret data: fiat's arithmetic, selections by mask, a scan of the whole
 table for each digit, digits read at addresses that depend only on the loop counter, a fixed
-inversion chain, no division. The functions branch, on secret data, only on bits that they
-return: whether d is valid, and whether dQ is the point at infinity. The machine code of the
-driver built here was read for the field operations, the point formulas and the scalar
-multiplication: their only conditional jumps are on loop counters and the stack's limit, and
-there is no division. [docs/PORTING.md](docs/PORTING.md#constant-time) says exactly what was
-checked, and what was not. Nothing tests that secrets are wiped: like its sources, the code
-leaves its temporaries on the stack.
+inversion chain. In the source, two branches depend on secret data: on whether d is in
+[1, n − 1] (`ecdh` tests it together with the peer's point, which is public), and on whether
+dQ is the point at infinity. The machine code of the driver built here was read for the field
+operations, the point formulas and the scalar multiplication: their only conditional jumps are
+on loop counters and the stack's limit, and there is no `div` or `idiv` instruction.
+[docs/PORTING.md](docs/PORTING.md#constant-time) says exactly what was checked, and what was
+not; none of it is an analysis of what timing reveals.
+
+SP 800-56A Rev. 3 §5.7.1.2 destroys the intermediate values of the primitive (its steps 2 and
+4). That is not implemented or proved: the twin states the primitive's mathematical inputs and
+output only, and the code, like its sources, leaves its temporaries on the stack. Nothing
+tests that secrets are wiped.
 
 ## Layout
 
@@ -174,12 +215,12 @@ leaves its temporaries on the stack.
 | `p384/specs/` | What the contracts name: `Field.antt` (`eval`, `feval`, R⁻¹), `Rcb.antt` (the formulas and the window, in the twin's terms), `Ecdh.antt` (`public_key_rcb`, `ecdh_rcb`) |
 | `p384/lemmas/Twin.antt` | The code's specification is the twin's, given `RcbLaws` |
 | `p384/proofs/` | The proofs: answers to goals in `Fiat.antt`, `Field.antt`, `Scalar.antt`, `Window.antt` and `Ecdh.antt`; loop invariants in `Invariants.antt`; the other files are lemmas about numbers and lists that cite no goal |
-| `p384/kats/` | The same vectors as theorems about the code's specification |
+| `p384/kats/` | The same vectors as theorems about the code's specification, and 17 about its formulas on given points (`Group.antt`) |
 | `cli/` | The test driver: a proved whole program with `p384`, whose executable is the one that the tests run |
 | `tests/` | The tests above, and `vectors.py`, which reads the pinned vectors |
 | `testdata/` | CAVP's and Wycheproof's vectors, pinned ([SOURCES.md](SOURCES.md)) |
 | `third_party/` | The sources: fiat-crypto's and AUCurves' Rust, and the licences |
-| `tools/` | The generator of the KATs, and `check_port.py`, which checks that the port's statements are its sources' ([docs/PORTING.md](docs/PORTING.md)) |
+| `tools/` | The generator of the KATs, and `check_port.py`, which compares the port's statements with its sources', as text ([docs/PORTING.md](docs/PORTING.md)) |
 | `docs/` | The review of the twin against the standards, and the changes from the sources |
 
 ## Building and testing
@@ -206,15 +247,16 @@ python3 -I tests/cavp.py bazel-bin/cli/p384cli
 python3 -I tests/wycheproof.py bazel-bin/cli/p384cli
 python3 -I tests/openssl.py bazel-bin/cli/p384cli 50 1     # rounds, seed; needs pyca/cryptography
 python3 -I tests/protocol.py bazel-bin/cli/p384cli
+python3 -I tests/validation.py bazel-bin/cli/p384cli
+python3 -I tools/check_port.py                              # the port's statements against its sources
 ```
 
 From a clean output tree, `bazel build //...` took 3 min 26 s on 8 cores of this machine, most
 of it checking the proofs of Rattle's standard library. After an edit to the twin, which
 rechecks every crate here, it took 38 s: 35 s for the twin's 843 KATs, and, beside them, 17 s
-for `p384`'s contracts and theorem, 6 s for the 842 KATs of the code's specification, 8 s for
-the driver's theorem and verdict, and 2 s for the twin itself.
-Settings for one machine, such as `--jobs`, go in an
-untracked `user.bazelrc`. To regenerate the KATs, run `python3 -I tools/antt_kats.py`.
+for `p384`'s contracts and theorem, 6 s for the 842 KATs of the code's specification (7 s for
+the 859 there are now), 8 s for the driver's theorem and verdict, and 2 s for the twin itself.
+Settings for one machine, such as `--jobs`, go in an untracked `user.bazelrc`. To regenerate the KATs, run `python3 -I tools/antt_kats.py`.
 
 ## What to trust
 
@@ -245,11 +287,18 @@ projects, which keeps its own licence. [NOTICE](NOTICE) lists the sources.
 
 - `p384/src/fiat.rt` is ported from fiat-crypto, which is MIT OR Apache-2.0 OR BSD-1-Clause
   and used here under MIT ([third_party/fiat-crypto/LICENSE-MIT](third_party/fiat-crypto/LICENSE-MIT)).
-- `p384/src/curve.rt` and `p384/src/scalar.rt` are ported from AUCurves, and `p384/src/field.rt`
-  holds AUCurves' constants. AUCurves' repository is under the MIT License
-  ([third_party/aucurves/LICENSE](third_party/aucurves/LICENSE)); the `p384-safe-rust` crate's
-  own manifest says `license = "Apache-2.0"`, which this port notes and does not resolve.
+- `p384/src/curve.rt` and `p384/src/scalar.rt` are ported from AUCurves, `p384/src/field.rt`
+  holds AUCurves' constants, and `ecdh::on_curve` follows AUCurves' on-curve check. AUCurves'
+  repository is under the MIT License
+  ([third_party/aucurves/LICENSE](third_party/aucurves/LICENSE)), and the `p384-safe-rust`
+  crate's own manifest says `license = "Apache-2.0"`. Not knowing which AUCurves intends for
+  the crate, this repository follows both for that material: it keeps the MIT notice and the
+  Apache License 2.0 ([third_party/aucurves/LICENSE-APACHE](third_party/aucurves/LICENSE-APACHE)),
+  and each ported file says so and carries a dated notice of its changes (§4(b) of the Apache
+  License).
 - `MODULE.bazel` and `.bazelrc` copy some of Rattle's settings, and those keep Rattle's
   Apache-2.0 licence ([third_party/rattle/LICENSE.txt](third_party/rattle/LICENSE.txt)).
 - The Wycheproof vectors are under the Apache License 2.0
-  ([testdata/wycheproof/LICENSE](testdata/wycheproof/LICENSE)); the CAVP vectors are from NIST.
+  ([testdata/wycheproof/LICENSE](testdata/wycheproof/LICENSE)); the CAVP vectors are from NIST,
+  whose distribution statement for such data is in
+  [third_party/nist/NOTICE.txt](third_party/nist/NOTICE.txt).
