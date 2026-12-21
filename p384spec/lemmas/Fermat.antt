@@ -1,0 +1,41 @@
+-- Fermat's little theorem for p and for n, now that both are proved prime (Primality.antt), and
+-- what the twin's divisions rest on: GF(p) and the integers modulo n have no zero divisors, and
+-- the twin's inverses, finv x = x^(p − 2) and ninv x = x^(n − 2), are inverses (SPEC-REVIEW,
+-- departure 2 and ECDSA departure 5). Adapted from rattle-ed448's Prime448.antt.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Nat use mul-mod-mod, pow-succ'
+from std.Logic use ◌⊎◌, ◌≢◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+from Rattle.p384spec.specs.P384 use finv, fmul, n, p
+from Rattle.p384spec.specs.ModN use ninv, nmul
+from Rattle.p384spec.specs.Lemmas.Pow use fpow-pow
+from Rattle.p384spec.specs.Lemmas.PowN use npow-pow
+from Rattle.p384spec.specs.Lemmas.Primes use fermat1, prime-mul-mod
+from Rattle.p384spec.specs.Lemmas.Primality use n-prime, p-prime
+
+-- x^(p − 1) ≡ 1 (mod p) for x not a multiple of p.
+pub fermat-p : (x : ℕ) → x % p ≢ 0 → x ^ (p - 1) % p ≡ 1
+fermat-p x h = fermat1 p p-prime x h
+
+-- GF(p) has no zero divisors.
+pub mul-zero-p : (x y : ℕ) → x * y % p ≡ 0 → (x % p ≡ 0) ⊎ (y % p ≡ 0)
+mul-zero-p x y h = prime-mul-mod p x y p-prime h
+
+-- The twin's finv, x^(p − 2), is the inverse of x modulo p.
+pub finv-inv : (x : ℕ) → x % p ≢ 0 → fmul x (finv x) ≡ 1
+finv-inv x h =
+    ap (λ t. x * t % p) (fpow-pow x (p - 2)) ∙ mul-mod-mod x (x ^ (p - 2)) p
+      ∙ ap (λ t. t % p) (sym (pow-succ' x (p - 2))) ∙ fermat-p x h
+
+-- The same modulo n: ninv, x^(n − 2), is the inverse of x modulo n.
+pub fermat-n : (x : ℕ) → x % n ≢ 0 → x ^ (n - 1) % n ≡ 1
+fermat-n x h = fermat1 n n-prime x h
+
+pub mul-zero-n : (x y : ℕ) → x * y % n ≡ 0 → (x % n ≡ 0) ⊎ (y % n ≡ 0)
+mul-zero-n x y h = prime-mul-mod n x y n-prime h
+
+pub ninv-inv : (x : ℕ) → x % n ≢ 0 → nmul x (ninv x) ≡ 1
+ninv-inv x h =
+    ap (λ t. x * t % n) (npow-pow x (n - 2)) ∙ mul-mod-mod x (x ^ (n - 2)) n
+      ∙ ap (λ t. t % n) (sym (pow-succ' x (n - 2))) ∙ fermat-n x h

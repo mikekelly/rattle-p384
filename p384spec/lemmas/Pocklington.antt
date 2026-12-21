@@ -1,0 +1,346 @@
+-- Certificates of primality whose checks the kernel computes. A small number is prime if no d
+-- with d² ≤ n divides it (`small_prime`, trial division). A large one by Pocklington's theorem
+-- (`pock_ok`): N − 1 has distinct prime factors q₁, ..., qₖ whose product F has F² > N, and a
+-- witness a has a^(N − 1) ≡ 1 (mod N) and gcd(a^((N − 1)/qᵢ) − 1, N) = 1 for each i. Then every
+-- prime factor r of N has F | r − 1 (by Fermat's little theorem for r), so r > F > √N, and N is
+-- prime. These are facts about natural numbers alone; Primality.antt applies them to p and n.
+-- Taken from rattle-ed448's ed448spec/lemmas/Pocklington.antt (the same author's, MIT), with
+-- the module paths changed.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌, ◌∣◌
+from native.Bool use eqb, leb, ltb
+from native.Gcd use Coprime, Coprime-iff_gcd-eq-one, dvd-gcd, dvd_of_Coprime, euclid, gcd, gcd-dvd_left, gcd-dvd_right
+from native.Nat use
+    div-add-mod, dvd-mul_right, dvd_of_mod-eq-zero, dvd_trans, eq-one_of_dvd-one, le_of_dvd, mod-eq-zero_of_dvd,
+    mod-eq_of_lt, mod-mod, mod-mod_of_dvd, mul-dvd-mul_left, mul-le-mul, mul-le-mul_left, mul-mod, mul-mod-mod,
+    mul-mod_left, mul-mod_right, mul_assoc, mul_comm, mod_self, one-dvd, one-mul, pow-add, pow-suc, pow-zero
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.p384spec.specs.Lemmas.Pow use pow-mod, pow-mul, sq
+from Rattle.p384spec.specs.Lemmas.Primes use Prime, fermat1
+
+-- ---- Powers modulo m, by squaring and multiplying (as the twin's pow_mod_ does modulo p).
+
+abbrev pub powmod_ : ℕ → ℕ → ℕ → ℕ → ℕ
+powmod_ zero m x e = 1 % m
+powmod_ (suc k) m x e =
+    cond (eqb e 0) (1 % m)
+      (cond (eqb (e % 2) 0) (powmod_ k m (x * x % m) (e / 2)) (x * powmod_ k m (x * x % m) (e / 2) % m))
+
+abbrev pub powmod : ℕ → ℕ → ℕ → ℕ
+powmod m x e = powmod_ e m x e
+
+msquares : (m a b : ℕ) → (a * a % m) ^ (b / 2) % m ≡ a ^ (2 * (b / 2)) % m
+msquares m a b = pow-mod (a * a) (b / 2) m ∙ ap (λ s. s ^ (b / 2) % m) (sq a) ∙ ap (λ z. z % m) (pow-mul a 2 (b / 2))
+
+mpow-step : (n m a b : ℕ) → powmod_ n m (a * a % m) (b / 2) ≡ (a * a % m) ^ (b / 2) % m
+    → powmod_ (suc n) m a b ≡ a ^ b % m
+mpow-step n m a b ih = by_zero (eqb b 0) refl
+  where
+    by_zero : (z : Bool) → eqb b 0 ≡ z → powmod_ (suc n) m a b ≡ a ^ b % m
+    by_zero true e =
+        let b0 : b ≡ 0 = grind in
+        rw (e, b0, pow-zero) refl
+    by_zero false e = by_parity (eqb (b % 2) 0) refl
+      where
+        by_parity : (z : Bool) → eqb (b % 2) 0 ≡ z → powmod_ (suc n) m a b ≡ a ^ b % m
+        by_parity true o =
+            let even : 2 * (b / 2) ≡ b = grind in
+            rw (e, o) (ih ∙ msquares m a b ∙ ap (λ k. a ^ k % m) even)
+        by_parity false o =
+            let odd : 1 + 2 * (b / 2) ≡ b = grind in
+            let k = 2 * (b / 2) in
+            let one : a ^ 1 ≡ a = pow-suc a 0 ∙ ap (λ u. u * a) (pow-zero a) ∙ one-mul a in
+            let up : a * a ^ k ≡ a ^ (1 + k) = sym (pow-add a 1 k ∙ ap (λ u. u * a ^ k) one) in
+            let step : a * (a ^ k % m) % m ≡ a ^ b % m =
+                mul-mod-mod a (a ^ k) m ∙ ap (λ x. x % m) up ∙ ap (λ j. a ^ j % m) odd in
+            rw (e, o) (ap (λ x. a * x % m) (ih ∙ msquares m a b) ∙ step)
+
+pub powmod_-pow : (n m a b : ℕ) → b ≤ n → powmod_ n m a b ≡ a ^ b % m
+powmod_-pow zero m a b h =
+    let b0 : b ≡ 0 = omega in
+    rw (b0, pow-zero) refl
+powmod_-pow (suc n) m a b h = mpow-step n m a b (powmod_-pow n m (a * a % m) (b / 2) omega)
+
+pub powmod-pow : (m a b : ℕ) → powmod m a b ≡ a ^ b % m
+powmod-pow m a b = powmod_-pow b m a b omega
+
+-- ---- Powers that are 1 modulo r.
+
+pub one-pow : (n : ℕ) → 1 ^ n ≡ 1
+one-pow zero = pow-zero 1
+one-pow (suc n) = pow-suc 1 n ∙ omega only (one-pow n)
+
+pub pow-one-mod : (r y c : ℕ) → 1 < r → y % r ≡ 1 → y ^ c % r ≡ 1
+pow-one-mod r y c lt h = sym (pow-mod y c r) ∙ ap (λ t. t ^ c % r) h ∙ ap (λ t. t % r) (one-pow c) ∙ mod-eq_of_lt lt
+
+-- If x^a and x^b are 1 modulo r, so is x^(a mod b).
+pub pow-rem : (r x a b : ℕ) → 1 < r → x ^ a % r ≡ 1 → x ^ b % r ≡ 1 → x ^ (a % b) % r ≡ 1
+pow-rem r x a b lt ha hb =
+    let q = a / b in
+    let e1 : x ^ a ≡ (x ^ b) ^ q * x ^ (a % b) =
+        ap (λ t. x ^ t) (sym (div-add-mod a b)) ∙ pow-add x (b * q) (a % b) ∙ ap (λ t. t * x ^ (a % b)) (sym (pow-mul x b q)) in
+    let e2 : (x ^ b) ^ q % r ≡ 1 = pow-one-mod r (x ^ b) q lt hb in
+    let e3 : x ^ a % r ≡ x ^ (a % b) % r =
+        ap (λ t. t % r) e1 ∙ mul-mod ((x ^ b) ^ q) (x ^ (a % b)) r ∙ ap (λ t. t * (x ^ (a % b) % r) % r) e2
+        ∙ ap (λ t. t % r) (one-mul (x ^ (a % b) % r)) ∙ mod-mod (x ^ (a % b)) r in
+    sym e3 ∙ ha
+
+-- So, along Euclid's algorithm, x^gcd(a, b) is 1 modulo r.
+pub pow-euclid : (r x k a b : ℕ) → 1 < r → x ^ a % r ≡ 1 → x ^ b % r ≡ 1 → x ^ euclid k a b % r ≡ 1
+pow-euclid r x zero a b lt ha hb = ha
+pow-euclid r x (suc k) a zero lt ha hb = ha
+pow-euclid r x (suc k) a (suc b) lt ha hb = pow-euclid r x k (suc b) (a % suc b) lt hb (pow-rem r x a (suc b) lt ha hb)
+
+pub gcd-euclid : (a b : ℕ) → gcd a b ≡ euclid b a b
+unfolding gcd
+gcd-euclid a b = refl
+
+pub pow-gcd : (r x a b : ℕ) → 1 < r → x ^ a % r ≡ 1 → x ^ b % r ≡ 1 → x ^ gcd a b % r ≡ 1
+pow-gcd r x a b lt ha hb = ap (λ g. x ^ g % r) (gcd-euclid a b) ∙ pow-euclid r x b a b lt ha hb
+
+-- x^e is 1 modulo r when x^g is and g divides e.
+pub pow-dvd-one : (r x g e : ℕ) → 1 < r → x ^ g % r ≡ 1 → g ∣ e → x ^ e % r ≡ 1
+pow-dvd-one r x g e lt h d =
+    let z : e % g ≡ 0 = mod-eq-zero_of_dvd g d in
+    let ee : g * (e / g) ≡ e = omega only (div-add-mod e g, z) in
+    ap (λ t. x ^ t % r) (sym ee) ∙ ap (λ t. t % r) (sym (pow-mul x g (e / g))) ∙ pow-one-mod r (x ^ g) (e / g) lt h
+
+-- ---- The least divisor from 2 on is prime.
+
+abbrev pub least_ : ℕ → ℕ → ℕ → ℕ
+least_ zero n k = n
+least_ (suc s) n k = cond (eqb (n % k) 0) k (least_ s n (suc k))
+
+abbrev pub LeastDiv : ℕ → ℕ → Type 0
+LeastDiv n r = (2 ≤ r) × (r ≤ n) × (n % r ≡ 0) × ((j : ℕ) → 2 ≤ j → j < r → n % j ≢ 0)
+
+least-step : (s n k : ℕ) → 2 ≤ k → k ≤ n → n - k < suc s → ((j : ℕ) → 2 ≤ j → j < k → n % j ≢ 0)
+    → (2 ≤ suc k → suc k ≤ n → n - suc k < s → ((j : ℕ) → 2 ≤ j → j < suc k → n % j ≢ 0) → LeastDiv n (least_ s n (suc k)))
+    → LeastDiv n (least_ (suc s) n k)
+least-step s n k h1 h2 h3 h4 ih = go (eqb (n % k) 0) refl
+  where
+    go : (z : Bool) → eqb (n % k) 0 ≡ z → LeastDiv n (least_ (suc s) n k)
+    go true e = rw e (h1, h2, grind only (e), h4)
+    go false e =
+        let nz : n % k ≢ 0 = λ z. grind only (e, z) in
+        let kn : k ≢ n = λ q. nz (subst (λ t. n % t ≡ 0) (sym q) (mod_self n)) in
+        let lt : k < n = omega only (h2, kn) in
+        let ext : (j : ℕ) → 2 ≤ j → j < suc k → n % j ≢ 0 = λ j a b.
+            let c : (j < k) ⊎ (j ≡ k) = omega only (b) in
+            elim c [ inl l ↦ h4 j a l | inr q ↦ subst (λ t. n % t ≢ 0) (sym q) nz ] in
+        rw e (ih (omega only (h1)) lt (omega only (h3, lt)) ext)
+
+pub least-spec : (s n k : ℕ) → 2 ≤ k → k ≤ n → n - k < s → ((j : ℕ) → 2 ≤ j → j < k → n % j ≢ 0)
+    → LeastDiv n (least_ s n k)
+least-spec zero n k h1 h2 h3 h4 = absurd (omega only (h3))
+least-spec (suc s) n k h1 h2 h3 h4 = least-step s n k h1 h2 h3 h4 (least-spec s n (suc k))
+
+pub prime-least : (n r : ℕ) → LeastDiv n r → Prime r
+prime-least n r h = (h.0, λ k kd. go k kd)
+  where
+    go : (k : ℕ) → k ∣ r → (k ≡ 1) ⊎ (k ≡ r)
+    go k kd =
+        let kle : k ≤ r = le_of_dvd (omega only (h.0)) kd in
+        let zr : r % k ≡ 0 = mod-eq-zero_of_dvd k kd in
+        let rn : r ∣ n = dvd_of_mod-eq-zero r h.2 in
+        let zn : n % k ≡ 0 = mod-eq-zero_of_dvd k (dvd_trans k kd rn) in
+        let c : (k ≡ 1) ⊎ ((k ≡ r) ⊎ ((2 ≤ k) × (k < r))) = omega only (kle, zr, h.0) in
+        elim c [
+          inl one ↦ inl one
+        | inr rest ↦ elim rest [ inl same ↦ inr same | inr mid ↦ absurd (h.3 k mid.0 mid.1 zn) ]
+        ]
+
+-- Every n ≥ 2 has a prime factor, at most n.
+pub prime-factor : (n : ℕ) → 2 ≤ n → (r : ℕ) × Prime r × (r ∣ n) × (r ≤ n)
+prime-factor n h =
+    let l : LeastDiv n (least_ n n 2) = least-spec n n 2 (omega) h (omega only (h)) (λ j a b. absurd (omega only (a, b))) in
+    (least_ n n 2, prime-least n (least_ n n 2) l, dvd_of_mod-eq-zero (least_ n n 2) l.2, l.1)
+
+-- n ≥ 2 is prime if no d ≥ 2 with d² ≤ n divides it.
+pub prime-of-no-small : (n : ℕ) → 2 ≤ n → ((d : ℕ) → 2 ≤ d → d * d ≤ n → n % d ≢ 0) → Prime n
+prime-of-no-small n h2 h = (h2, λ k kd. go k (mod-eq-zero_of_dvd k kd))
+  where
+    mid-big : (k : ℕ) → n % k ≡ 0 → 2 ≤ k → k < n → (m : ℕ) → k * m ≡ n → 2 ≤ m → ⊥
+    mid-big k z k2 kn m nk m2 =
+        let c : (k ≤ m) ⊎ (m < k) = omega in
+        elim c [
+          inl le ↦ h k k2 (omega only (mul-le-mul_left k le, nk)) z
+        | inr lt ↦
+            let zm : n % m ≡ 0 = subst (λ t. t % m ≡ 0) nk (mul-mod_left k m) in
+            let mk : m ≤ k = omega only (lt) in
+            h m m2 (omega only (mul-le-mul_left m mk, nk, mul_comm m k)) zm
+        ]
+    mid-absurd : (k : ℕ) → n % k ≡ 0 → 2 ≤ k → k < n → ⊥
+    mid-absurd k z k2 kn =
+        let m = n / k in
+        let nk : k * m ≡ n = omega only (div-add-mod n k, z) in
+        let c0 : (m ≤ 1) ⊎ (2 ≤ m) = omega in
+        elim c0 [
+          inl l1 ↦ absurd (omega only (mul-le-mul_left k l1, nk, kn))
+        | inr m2 ↦ mid-big k z k2 kn m nk m2
+        ]
+    go : (k : ℕ) → n % k ≡ 0 → (k ≡ 1) ⊎ (k ≡ n)
+    go k z =
+        let kle : k ≤ n = le_of_dvd (omega only (h2)) (dvd_of_mod-eq-zero k z) in
+        let c : (k ≡ 1) ⊎ ((k ≡ n) ⊎ ((2 ≤ k) × (k < n))) = omega only (z, h2, kle) in
+        elim c [
+          inl one ↦ inl one
+        | inr rest ↦ elim rest [ inl same ↦ inr same | inr mid ↦ absurd (mid-absurd k z mid.0 mid.1) ]
+        ]
+
+-- ---- Trial division, computed: no d from k on with d² ≤ n divides n.
+
+abbrev pub td_ : ℕ → ℕ → ℕ → Bool
+td_ zero n k = false
+td_ (suc s) n k = cond (ltb n (k * k)) true (cond (eqb (n % k) 0) false (td_ s n (suc k)))
+
+abbrev pub small_prime : ℕ → Bool
+small_prime n = leb 2 n && td_ n n 2
+
+pub and-true : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+and-true true true e = (refl, refl)
+and-true true false e = absurd (cc e)
+and-true false b e = absurd (cc e)
+
+td-step : (s n k : ℕ) → td_ (suc s) n k ≡ true → (d : ℕ) → k ≤ d → d * d ≤ n
+    → (td_ s n (suc k) ≡ true → (d : ℕ) → suc k ≤ d → d * d ≤ n → n % d ≢ 0)
+    → n % d ≢ 0
+td-step s n k e d a b ih = go1 (ltb n (k * k)) refl
+  where
+    go1 : (z : Bool) → ltb n (k * k) ≡ z → n % d ≢ 0
+    go1 true e1 = λ _. absurd (grind only (e1, mul-le-mul a a, b))
+    go1 false e1 = go2 (eqb (n % k) 0) refl
+      where
+        go2 : (z : Bool) → eqb (n % k) 0 ≡ z → n % d ≢ 0
+        go2 true e2 =
+            let f : false ≡ true = rw (e1, e2) at e in
+            absurd (cc f)
+        go2 false e2 =
+            let e' : td_ s n (suc k) ≡ true = rw (e1, e2) at e in
+            let c : (d ≡ k) ⊎ (suc k ≤ d) = omega only (a) in
+            elim c [
+              inl q ↦ λ z. grind only (e2, z, q)
+            | inr l ↦ ih e' d l b
+            ]
+
+pub td-sound : (s n k : ℕ) → td_ s n k ≡ true → (d : ℕ) → k ≤ d → d * d ≤ n → n % d ≢ 0
+td-sound zero n k e d a b = absurd (cc e)
+td-sound (suc s) n k e d a b = td-step s n k e d a b (td-sound s n (suc k))
+
+pub small-prime : (n : ℕ) → small_prime n ≡ true → Prime n
+small-prime n e =
+    let h = and-true (leb 2 n) (td_ n n 2) e in
+    prime-of-no-small n (grind only (h.0)) (λ d a b. td-sound n n 2 h.1 d a b)
+
+-- ---- Pocklington's theorem.
+
+abbrev pub prod : List ℕ → ℕ
+prod [] = 1
+prod (q ∷ qs) = q * prod qs
+
+abbrev pub AllPrime : List ℕ → Type 0
+AllPrime [] = Unit
+AllPrime (q ∷ qs) = Prime q × AllPrime qs
+
+-- q divides N − 1, and gcd(a^((N − 1)/q) − 1 mod N, N) = 1 (Euclid's algorithm on the
+-- remainder and N: native.Gcd's gcd c N).
+abbrev pub pock_q : ℕ → ℕ → ℕ → Bool
+pock_q N a q = eqb ((N - 1) % q) 0 && eqb (euclid N ((powmod N a ((N - 1) / q) + (N - 1)) % N) N) 1
+
+-- Each q passes, and is coprime to the product acc of those before it.
+abbrev pub pock_all : ℕ → ℕ → ℕ → List ℕ → Bool
+pock_all N a acc [] = true
+pock_all N a acc (q ∷ qs) = pock_q N a q && eqb (euclid q acc q) 1 && pock_all N a (acc * q) qs
+
+-- N ≥ 3, a^(N − 1) ≡ 1 (mod N), N < F² for F the product of the qs, and each q passes.
+abbrev pub pock_ok : ℕ → ℕ → List ℕ → Bool
+pock_ok N a qs = leb 3 N && eqb (powmod N a (N - 1)) 1 && ltb N (prod qs * prod qs) && pock_all N a 1 qs
+
+-- For a prime factor r of N and g with a^g ≡ 1 (mod r) and g | N − 1: a prime q that passes
+-- divides g.
+pock-q : (N a r g q : ℕ) → Prime r → r ∣ N → 1 ≤ N → a ^ g % r ≡ 1 → g ∣ N - 1 → Prime q → pock_q N a q ≡ true → q ∣ g
+pock-q N a r g q pr rN n1 hg gN pq e = go (eqb (g % q) 0) refl
+  where
+    go : (z : Bool) → eqb (g % q) 0 ≡ z → q ∣ g
+    go true e0 = dvd_of_mod-eq-zero q (grind only (e0))
+    go false e0 =
+        let h = and-true (eqb ((N - 1) % q) 0) (eqb (euclid N ((powmod N a ((N - 1) / q) + (N - 1)) % N) N) 1) e in
+        let lt : 1 < r = omega only (pr.0) in
+        let co : Coprime q g = λ k kq kg. elim (pq.1 k kq) [
+              inl one ↦ one
+            | inr same ↦ absurd (grind only (e0, mod-eq-zero_of_dvd q (subst (λ j. j ∣ g) same kg)))
+            ] in
+        let ex = (N - 1) / q in
+        let z0 : (N - 1) % q ≡ 0 = grind only (h.0) in
+        let eN : q * ex ≡ N - 1 = omega only (div-add-mod (N - 1) q, z0) in
+        let dg : g ∣ q * ex = subst (λ t. g ∣ t) (sym eN) gN in
+        let ge : g ∣ ex = dvd_of_Coprime q g ex co dg in
+        let ha : a ^ ex % r ≡ 1 = pow-dvd-one r a g ex lt hg ge in
+        let y = powmod N a ex in
+        let ey : y ≡ a ^ ex % N = powmod-pow N a ex in
+        let hy : y % r ≡ 1 = ap (λ t. t % r) ey ∙ mod-mod_of_dvd r (a ^ ex) rN ∙ ha in
+        let zN : N % r ≡ 0 = mod-eq-zero_of_dvd r rN in
+        let ec : y + (N - 1) ≡ r * (y / r + N / r) = omega only (div-add-mod y r, div-add-mod N r, hy, zN, n1) in
+        let zc : (y + (N - 1)) % N % r ≡ 0 =
+            mod-mod_of_dvd r (y + (N - 1)) rN ∙ ap (λ t. t % r) ec ∙ mul-mod_right r (y / r + N / r) in
+        let c = (y + (N - 1)) % N in
+        let rg : r ∣ gcd c N = dvd-gcd r c N (dvd_of_mod-eq-zero r zc) rN in
+        let g1 : gcd c N ≡ 1 = gcd-euclid c N ∙ grind only (h.1) in
+        let r1 : r ≡ 1 = eq-one_of_dvd-one (subst (λ t. r ∣ t) g1 rg) in
+        absurd (omega only (r1, pr.0))
+
+pock-all : (N a r g acc : ℕ) (qs : List ℕ) → Prime r → r ∣ N → 1 ≤ N → a ^ g % r ≡ 1 → g ∣ N - 1
+    → AllPrime qs → pock_all N a acc qs ≡ true → acc ∣ g → acc * prod qs ∣ g
+pock-all N a r g acc [] pr rN n1 hg gN ps e d = subst (λ t. t ∣ g) (omega) d
+pock-all N a r g acc (q ∷ qs) pr rN n1 hg gN ps e d =
+    let h12 = and-true (pock_q N a q && eqb (euclid q acc q) 1) (pock_all N a (acc * q) qs) e in
+    let h1 = and-true (pock_q N a q) (eqb (euclid q acc q) 1) h12.0 in
+    let qg : q ∣ g = pock-q N a r g q pr rN n1 hg gN ps.0 h1.0 in
+    let co : Coprime acc q = (Coprime-iff_gcd-eq-one acc q).1 (gcd-euclid acc q ∙ grind only (h1.1)) in
+    let z : g % acc ≡ 0 = mod-eq-zero_of_dvd acc d in
+    let eg : acc * (g / acc) ≡ g = omega only (div-add-mod g acc, z) in
+    let q1 : q ∣ acc * (g / acc) = subst (λ t. q ∣ t) (sym eg) qg in
+    let q2 : q ∣ g / acc = dvd_of_Coprime acc q (g / acc) co q1 in
+    let ag : acc * q ∣ g = subst (λ t. acc * q ∣ t) eg (mul-dvd-mul_left q acc q2) in
+    let rec : acc * q * prod qs ∣ g = pock-all N a r g (acc * q) qs pr rN n1 hg gN ps.1 h12.1 ag in
+    subst (λ t. t ∣ g) (mul_assoc acc q (prod qs)) rec
+
+pub pocklington : (N a : ℕ) (qs : List ℕ) → AllPrime qs → pock_ok N a qs ≡ true → Prime N
+pocklington N a qs ps e =
+    let F = prod qs in
+    let c123 = and-true (leb 3 N && eqb (powmod N a (N - 1)) 1 && ltb N (F * F)) (pock_all N a 1 qs) e in
+    let c12 = and-true (leb 3 N && eqb (powmod N a (N - 1)) 1) (ltb N (F * F)) c123.0 in
+    let c1 = and-true (leb 3 N) (eqb (powmod N a (N - 1)) 1) c12.0 in
+    let N3 : 3 ≤ N = grind only (c1.0) in
+    let pw : powmod N a (N - 1) ≡ 1 = grind only (c1.1) in
+    let big : N < F * F = grind only (c12.1) in
+    prime-of-no-small N (omega only (N3)) (λ d d2 dd z. no-factor d d2 dd z N3 pw big c123.1)
+  where
+    no-factor : (d : ℕ) → 2 ≤ d → d * d ≤ N → N % d ≡ 0 → 3 ≤ N → powmod N a (N - 1) ≡ 1 → N < prod qs * prod qs
+        → pock_all N a 1 qs ≡ true → ⊥
+    no-factor d d2 dd z N3 pw big all =
+        let F = prod qs in
+        let pf = prime-factor d d2 in
+        let r = pf.0 in
+        let pr : Prime r = pf.1 in
+        let rN : r ∣ N = dvd_trans r pf.2 (dvd_of_mod-eq-zero d z) in
+        let lt : 1 < r = omega only (pr.0) in
+        let h1 : a ^ (N - 1) % r ≡ 1 =
+            sym (mod-mod_of_dvd r (a ^ (N - 1)) rN) ∙ ap (λ t. t % r) (sym (powmod-pow N a (N - 1)) ∙ pw) ∙ mod-eq_of_lt lt in
+        let ha : a % r ≢ 0 = λ za.
+            let en : N - 1 ≡ suc (N - 2) = omega only (N3) in
+            let z1 : a ^ (N - 1) % r ≡ 0 =
+                ap (λ k. a ^ k % r) en ∙ ap (λ t. t % r) (pow-suc a (N - 2)) ∙ mul-mod (a ^ (N - 2)) a r
+                ∙ ap (λ t. a ^ (N - 2) % r * t % r) za ∙ omega in
+            absurd (omega only (z1, h1)) in
+        let h2 : a ^ (r - 1) % r ≡ 1 = fermat1 r pr a ha in
+        let g = gcd (N - 1) (r - 1) in
+        let hg : a ^ g % r ≡ 1 = pow-gcd r a (N - 1) (r - 1) lt h1 h2 in
+        let Fg : 1 * F ∣ g = pock-all N a r g 1 qs pr rN (omega only (N3)) hg (gcd-dvd_left (N - 1) (r - 1)) ps all (one-dvd g) in
+        let Fr : F ∣ r - 1 = dvd_trans F (subst (λ t. t ∣ g) (one-mul F) Fg) (gcd-dvd_right (N - 1) (r - 1)) in
+        let Fle : F ≤ r - 1 = le_of_dvd (omega only (lt)) Fr in
+        let Fd : F + 1 ≤ d = omega only (Fle, pf.3, lt) in
+        absurd (omega only (mul-le-mul Fd Fd, dd, big))

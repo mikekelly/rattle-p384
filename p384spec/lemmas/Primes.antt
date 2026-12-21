@@ -1,0 +1,205 @@
+-- Primes, Euclid's lemma and Fermat's little theorem, for every prime: (a + 1)^r ≡ a^r + 1
+-- (mod r) by the binomial theorem, since r divides each binomial coefficient C(r, k) with
+-- 0 < k < r; so a^r ≡ a (mod r), and a^(r − 1) ≡ 1 (mod r) when r does not divide a. These are
+-- facts about natural numbers alone; Primality.antt and Fermat.antt apply them to p and n.
+-- Taken from rattle-ed448's ed448spec/lemmas/Primes.antt (the same author's, MIT), unchanged
+-- but for this comment.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌, ◌∣◌
+from native.Bool use eqb
+from native.Gcd use Coprime, dvd_of_Coprime
+from native.Nat use
+    add-mod, div-add-mod, dvd-add, dvd-mul_right, dvd-mul_right_of_dvd, dvd-sub, dvd-zero, dvd_of_mod-eq-zero, le_of_dvd,
+    mod-add-mod, mod-eq-zero_of_dvd, mod-eq_of_lt, mod-mod, mul-sub, one-le-pow, pow-suc, pow-zero
+from std.Bool use Bool, false, true
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- r is prime: at least 2, and its only divisors are 1 and r.
+abbrev pub Prime : ℕ → Type 0
+Prime r = (2 ≤ r) × ((k : ℕ) → k ∣ r → (k ≡ 1) ⊎ (k ≡ r))
+
+-- Euclid's lemma: a prime that divides a product divides one of its factors.
+pub prime-dvd-mul : (r a b : ℕ) → Prime r → r ∣ a * b → (r ∣ a) ⊎ (r ∣ b)
+prime-dvd-mul r a b pr h = go (eqb (a % r) 0) refl
+  where
+    go : (z : Bool) → eqb (a % r) 0 ≡ z → (r ∣ a) ⊎ (r ∣ b)
+    go true e = inl (dvd_of_mod-eq-zero r (grind only (e)))
+    go false e =
+        let co : Coprime a r = λ k ka kr. elim (pr.1 k kr) [
+              inl one ↦ one
+            | inr same ↦
+                let ra : r ∣ a = subst (λ j. j ∣ a) same ka in
+                let z : a % r ≡ 0 = mod-eq-zero_of_dvd r ra in
+                absurd (grind only (e, z))
+            ] in
+        inr (dvd_of_Coprime a r b co h)
+
+-- The same, with remainders.
+pub prime-mul-mod : (r a b : ℕ) → Prime r → a * b % r ≡ 0 → (a % r ≡ 0) ⊎ (b % r ≡ 0)
+prime-mul-mod r a b pr h =
+    elim (prime-dvd-mul r a b pr (dvd_of_mod-eq-zero r h)) [
+      inl ha ↦ inl (mod-eq-zero_of_dvd r ha)
+    | inr hb ↦ inr (mod-eq-zero_of_dvd r hb)
+    ]
+
+-- Equal remainders: r divides the difference.
+pub dvd-sub-of-mod : (r x y : ℕ) → x % r ≡ y % r → r ∣ x - y
+dvd-sub-of-mod r x y h =
+    let ex : r * (x / r) + x % r ≡ x = div-add-mod x r in
+    let ey : r * (y / r) + y % r ≡ y = div-add-mod y r in
+    let e : x - y ≡ r * (x / r) - r * (y / r) = omega only (ex, ey, h) in
+    subst (λ t. r ∣ t) (sym e) (dvd-sub r (dvd-mul_right r (x / r)) (dvd-mul_right r (y / r)))
+
+-- A multiple of r added changes no remainder.
+pub add-mod-zero : (r x m : ℕ) → m % r ≡ 0 → (x + m) % r ≡ x % r
+add-mod-zero r x m h = add-mod x m r ∙ ap (λ t. (x % r + t) % r) h ∙ ap (λ t. t % r) (omega) ∙ mod-mod x r
+
+-- ---- Binomial coefficients, by Pascal's rule.
+
+abbrev pub choose : ℕ → ℕ → ℕ
+choose zero zero = 1
+choose zero (suc k) = 0
+choose (suc n) zero = 1
+choose (suc n) (suc k) = choose n k + choose n (suc k)
+
+pub choose-zero : (n : ℕ) → choose n 0 ≡ 1
+choose-zero zero = refl
+choose-zero (suc n) = refl
+
+pub choose-one : (n : ℕ) → choose n 1 ≡ n
+choose-one zero = refl
+choose-one (suc n) = omega (choose-zero n, choose-one n)
+
+pub choose-gt : (n k : ℕ) → n < k → choose n k ≡ 0
+choose-gt zero zero h = absurd (omega)
+choose-gt zero (suc k) h = refl
+choose-gt (suc n) zero h = absurd (omega)
+choose-gt (suc n) (suc k) h = omega (choose-gt n k (omega), choose-gt n (suc k) (omega))
+
+pub choose-self : (n : ℕ) → choose n n ≡ 1
+choose-self zero = refl
+choose-self (suc n) = omega (choose-self n, choose-gt n (suc n) (omega))
+
+-- (k + 1) C(n + 1, k + 1) = (n + 1) C(n, k).
+pub absorb : (n k : ℕ) → suc k * choose (suc n) (suc k) ≡ suc n * choose n k
+absorb zero zero = refl
+absorb zero (suc k) = omega
+absorb (suc n) zero = omega (choose-one (suc n))
+absorb (suc n) (suc k) = omega (absorb n k, absorb n (suc k))
+
+-- A prime r divides C(r, k) for 0 < k < r.
+pub prime-dvd-choose : (r k : ℕ) → Prime r → 0 < k → k < r → r ∣ choose r k
+prime-dvd-choose zero k pr h1 h2 = absurd (omega)
+prime-dvd-choose (suc r) zero pr h1 h2 = absurd (omega)
+prime-dvd-choose (suc r) (suc k) pr h1 h2 =
+    let e : suc k * choose (suc r) (suc k) ≡ suc r * choose r k = absorb r k in
+    let d : suc r ∣ suc k * choose (suc r) (suc k) = subst (λ x. suc r ∣ x) (sym e) (dvd-mul_right (suc r) (choose r k)) in
+    elim (prime-dvd-mul (suc r) (suc k) (choose (suc r) (suc k)) pr d) [
+      inl dk ↦ absurd (omega only (le_of_dvd {m = suc r} {n = suc k} (omega) dk, h2))
+    | inr dc ↦ dc
+    ]
+
+-- ---- Sums f 0 + ... + f (n − 1).
+
+abbrev pub sum : (ℕ → ℕ) → ℕ → ℕ
+sum f zero = 0
+sum f (suc n) = sum f n + f n
+
+pub sum-ext : (f g : ℕ → ℕ) (n : ℕ) → ((k : ℕ) → k < n → f k ≡ g k) → sum f n ≡ sum g n
+sum-ext f g zero h = refl
+sum-ext f g (suc n) h = omega only (sum-ext f g n (λ k lt. h k (omega)), h n (omega))
+
+pub sum-add : (f g : ℕ → ℕ) (n : ℕ) → sum (λ k. f k + g k) n ≡ sum f n + sum g n
+sum-add f g zero = refl
+sum-add f g (suc n) = omega only (sum-add f g n)
+
+pub sum-mul : (c : ℕ) (f : ℕ → ℕ) (n : ℕ) → sum (λ k. c * f k) n ≡ c * sum f n
+sum-mul c f zero = omega
+sum-mul c f (suc n) = omega only (sum-mul c f n)
+
+pub sum-shift : (f : ℕ → ℕ) (n : ℕ) → sum f (suc n) ≡ f 0 + sum (λ k. f (suc k)) n
+sum-shift f zero = omega
+sum-shift f (suc n) = omega only (sum-shift f n)
+
+pub sum-dvd : (r : ℕ) (f : ℕ → ℕ) (n : ℕ) → ((k : ℕ) → k < n → r ∣ f k) → r ∣ sum f n
+sum-dvd r f zero h = dvd-zero r
+sum-dvd r f (suc n) h = dvd-add r (sum-dvd r f n (λ k lt. h k (omega))) (h n (omega))
+
+-- ---- The binomial theorem, for a + 1.
+
+pub binomial : (a n : ℕ) → (a + 1) ^ n ≡ sum (λ k. choose n k * a ^ k) (suc n)
+binomial a zero = omega only (pow-zero (a + 1), pow-zero a)
+binomial a (suc n) =
+    let S = sum (λ k. choose n k * a ^ k) (suc n) in
+    let p1 : (a + 1) ^ suc n ≡ S * (a + 1) = pow-suc (a + 1) n ∙ ap (λ x. x * (a + 1)) (binomial a n) in
+    let s1 : sum (λ k. choose (suc n) k * a ^ k) (suc (suc n))
+        ≡ choose (suc n) 0 * a ^ 0 + sum (λ k. choose (suc n) (suc k) * a ^ suc k) (suc n) =
+        sum-shift (λ k. choose (suc n) k * a ^ k) (suc n) in
+    let s2 : sum (λ k. choose (suc n) (suc k) * a ^ suc k) (suc n)
+        ≡ sum (λ k. a * (choose n k * a ^ k) + choose n (suc k) * a ^ suc k) (suc n) =
+        sum-ext _ _ (suc n) (λ k lt. rw (pow-suc a k) (omega)) in
+    let s3 : sum (λ k. a * (choose n k * a ^ k) + choose n (suc k) * a ^ suc k) (suc n)
+        ≡ sum (λ k. a * (choose n k * a ^ k)) (suc n) + sum (λ k. choose n (suc k) * a ^ suc k) (suc n) =
+        sum-add (λ k. a * (choose n k * a ^ k)) (λ k. choose n (suc k) * a ^ suc k) (suc n) in
+    let s4 : sum (λ k. a * (choose n k * a ^ k)) (suc n) ≡ a * S = sum-mul a (λ k. choose n k * a ^ k) (suc n) in
+    let s5 : sum (λ k. choose n k * a ^ k) (suc (suc n))
+        ≡ choose n 0 * a ^ 0 + sum (λ k. choose n (suc k) * a ^ suc k) (suc n) =
+        sum-shift (λ k. choose n k * a ^ k) (suc n) in
+    let s6 : sum (λ k. choose n k * a ^ k) (suc (suc n)) ≡ S + choose n (suc n) * a ^ suc n = refl in
+    let z : choose n (suc n) ≡ 0 = choose-gt n (suc n) (omega) in
+    let b0 : choose (suc n) 0 * a ^ 0 ≡ 1 = omega only (pow-zero a) in
+    let b1 : choose n 0 * a ^ 0 ≡ 1 = rw (choose-zero n, pow-zero a) refl in
+    let s7 : choose n (suc n) * a ^ suc n ≡ 0 = ap (λ c. c * a ^ suc n) z ∙ omega in
+    p1 ∙ omega only (s1, s2, s3, s4, s5, s6, s7, b0, b1)
+
+-- ---- Fermat's little theorem.
+
+-- (a + 1)^r ≡ a^r + 1 (mod r) for a prime r.
+pub freshman : (r a : ℕ) → Prime r → (a + 1) ^ r % r ≡ (a ^ r + 1) % r
+freshman zero a pr = absurd (omega only (pr.0))
+freshman (suc m) a pr =
+    let r = suc m in
+    let e0 : (a + 1) ^ r ≡ sum (λ k. choose r k * a ^ k) (suc r) = binomial a r in
+    let e1 : sum (λ k. choose r k * a ^ k) (suc r) ≡ sum (λ k. choose r k * a ^ k) r + choose r r * a ^ r = refl in
+    let e2 : sum (λ k. choose r k * a ^ k) r ≡ choose r 0 * a ^ 0 + sum (λ k. choose r (suc k) * a ^ suc k) m =
+        sum-shift (λ k. choose r k * a ^ k) m in
+    let e3 : choose r 0 * a ^ 0 ≡ 1 = rw (choose-zero r, pow-zero a) refl in
+    let e4 : choose r r * a ^ r ≡ a ^ r = rw (choose-self r) (omega) in
+    let M = sum (λ k. choose r (suc k) * a ^ suc k) m in
+    let dM : r ∣ M = sum-dvd r (λ k. choose r (suc k) * a ^ suc k) m
+          (λ k lt. dvd-mul_right_of_dvd r (prime-dvd-choose r (suc k) pr (omega) (omega)) (a ^ suc k)) in
+    let zM : M % r ≡ 0 = mod-eq-zero_of_dvd r dM in
+    let e : (a + 1) ^ r ≡ (a ^ r + 1) + M = e0 ∙ omega only (e1, e2, e3, e4) in
+    ap (λ t. t % r) e ∙ add-mod-zero r (a ^ r + 1) M zM
+
+-- a^r ≡ a (mod r).
+pub fermat : (r : ℕ) → Prime r → (a : ℕ) → a ^ r % r ≡ a % r
+fermat zero pr a = absurd (omega only (pr.0))
+fermat (suc m) pr zero = rw (pow-suc) (omega)
+fermat (suc m) pr (suc a) =
+    let r = suc m in
+    let s : suc a ≡ a + 1 = omega in
+    ap (λ t. t ^ r % r) s ∙ freshman r a pr ∙ sym (mod-add-mod (a ^ r) r 1)
+      ∙ ap (λ t. (t + 1) % r) (fermat r pr a) ∙ mod-add-mod a r 1 ∙ ap (λ t. t % r) (sym s)
+
+-- a^(r − 1) ≡ 1 (mod r), when r does not divide a.
+pub fermat1 : (r : ℕ) → Prime r → (a : ℕ) → a % r ≢ 0 → a ^ (r - 1) % r ≡ 1
+fermat1 zero pr a h = absurd (omega only (pr.0))
+fermat1 (suc m) pr a h =
+    let r = suc m in
+    let x = a ^ m in
+    let em : r - 1 ≡ m = omega in
+    let a0 : 0 < a = omega only (h) in
+    let x1 : 1 ≤ x = one-le-pow m a a0 in
+    let f : x * a % r ≡ a % r = ap (λ t. t % r) (sym (pow-suc a m)) ∙ fermat r pr a in
+    let d : r ∣ x * a - a = dvd-sub-of-mod r (x * a) a f in
+    let e : x * a - a ≡ a * (x - 1) = omega only (mul-sub a x 1) in
+    let d' : r ∣ a * (x - 1) = subst (λ t. r ∣ t) e d in
+    ap (λ k. a ^ k % r) em ∙ elim (prime-dvd-mul r a (x - 1) pr d') [
+      inl da ↦ absurd (h (mod-eq-zero_of_dvd r da))
+    | inr dx ↦
+        let z : (x - 1) % r ≡ 0 = mod-eq-zero_of_dvd r dx in
+        let ex : x ≡ 1 + (x - 1) = omega only (x1) in
+        ap (λ t. t % r) ex ∙ add-mod-zero r 1 (x - 1) z ∙ mod-eq_of_lt (omega only (pr.0))
+    ]

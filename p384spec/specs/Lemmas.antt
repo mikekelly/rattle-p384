@@ -1,3 +1,7 @@
 pub mod Pow
 pub mod PowN
 pub mod Window
+pub mod Primes
+pub mod Pocklington
+pub mod Primality
+pub mod Fermat
