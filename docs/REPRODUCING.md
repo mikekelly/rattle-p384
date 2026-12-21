@@ -46,7 +46,10 @@ From a clean output tree, in a new checkout, `bazel build //...` took 3 min 58 s
 Rattle's standard library; it checks rattle-sha2's proofs and every proof and KAT here. The
 driver it built, `bazel-bin/cli/p384cli`, has SHA-256
 `971d4db1c4269218b78804135615796f74a0fdd01d6e6f2e409b302d1354974f`, the same as in the
-checkout where the tests ran. Before ECDSA, after an edit to the twin, which
+checkout where the tests ran. That was with rattle-sha2 at c8a2f372bf1d; with it pinned at
+917a2f28aa20, as now, the driver has SHA-256
+`81b1d4de1bee882624a36a363bf3305bdede30486f291858cd49a5693811a4ce`, and every test above
+passes with the same counts. Before ECDSA, after an edit to the twin, which
 rechecks every crate here, it took 38 s: 35 s for the twin's 843 KATs, and, beside them, 17 s
 for `p384`'s contracts and theorem, 6 s for the 842 KATs of the code's specification (7 s for
 the 859 there are now), 8 s for the driver's theorem and verdict, and 2 s for the twin itself.

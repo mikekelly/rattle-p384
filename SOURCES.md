@@ -33,7 +33,7 @@ Fetched on 20 December 2026, pinned to these commits. SHA-256 of each file follo
   also asks that the transcribed chains compute it in the twin's representation, with every
   coordinate below p, which is this repository's obligation, not the paper's.
 - Tools of the tests, not pinned in this repository: OpenSSL 3.5.5 and pyca/cryptography 46.0.5 (tests/openssl.py and tests/ecdsa_openssl.py; tests/protocol.py also states two signatures that they made, as constants).
-- A dependency, fetched by Bazel and not copied: rattle-sha2, https://github.com/mikekelly/rattle-sha2, commit c8a2f372bf1d (MODULE.bazel's `git_override`): SHA-384 and HMAC-SHA-384, proved against their twin, which the ECDSA twin uses.
+- A dependency, fetched by Bazel and not copied: rattle-sha2, https://github.com/mikekelly/rattle-sha2, commit 917a2f28aa20 (MODULE.bazel's `git_override`): SHA-384 and HMAC-SHA-384, proved against their twin, which the ECDSA twin uses.
 
 ```
 6c935d087a2992d0f092665400a2fa99c98db58d96fbe29368f8f48182bed9aa  third_party/fiat-crypto/COPYRIGHT

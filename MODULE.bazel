@@ -16,7 +16,7 @@ local_path_override(
 bazel_dep(name = "rattle_sha2")
 git_override(
     module_name = "rattle_sha2",
-    commit = "c8a2f372bf1d2ef11ce38808f30d88265876072d",
+    commit = "917a2f28aa20026a19ffb1c5fb2e102ed3e6b0c3",
     remote = "https://github.com/mikekelly/rattle-sha2.git",
 )
 
