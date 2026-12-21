@@ -11,7 +11,8 @@ from Rattle.p384.crate.needs use
     ecdh-public_key-returns-then-not-scalar_valid-clause-twin-goal, ecdh-public_key-returns-then-not-to_affine-clause-twin-goal,
     ecdh-public_key-returns-clause-twin-goal, ecdh-ecdh-returns-then-not-valid_k-valid_q-clause-twin-goal,
     ecdh-ecdh-returns-then-not-to_affine-clause-twin-goal, ecdh-ecdh-returns-clause-twin-goal,
-    ecdh-public_key-returns-then-not-scalar_valid-clause-affine-goal, ecdh-public_key-returns-then-not-to_affine-clause-affine-goal, ecdh-public_key-returns-clause-affine-goal, ecdh-ecdh-returns-then-not-valid_k-valid_q-clause-affine-goal, ecdh-ecdh-returns-then-not-to_affine-clause-affine-goal, ecdh-ecdh-returns-clause-affine-goal
+    ecdh-public_key-returns-then-not-scalar_valid-clause-affine-goal, ecdh-public_key-returns-then-not-to_affine-clause-affine-goal, ecdh-public_key-returns-clause-affine-goal, ecdh-ecdh-returns-then-not-valid_k-valid_q-clause-affine-goal, ecdh-ecdh-returns-then-not-to_affine-clause-affine-goal, ecdh-ecdh-returns-clause-affine-goal,
+    ecdh-public_key-returns-then-not-to_affine-clause-keyed-goal
 from Rattle.p384.crate.contracts use field-GX_MONT-value, field-GY_MONT-value, field-ONE_MONT-value
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
 from native.Bool use eqb
@@ -26,6 +27,7 @@ from Rattle.p384.specs.Field use eval, feval
 from Rattle.p384.specs.Rcb use ProjPoint, affine_to_proj, feval3, proj_to_affine, rcb_window_mul
 from Rattle.p384.specs.Ecdh use decode_check, decoded, ecdh_rcb, public_key_rcb
 from Rattle.p384.specs.Lemmas.Laws use rcb-laws
+from Rattle.p384.specs.Lemmas.Affine use keyed-of-affine
 from Rattle.p384.specs.Lemmas.Twin use RcbLaws, ecdh-is-twin, public_key-is-twin
 from Rattle.p384spec.specs.P384 use ecdh as twin-ecdh, public_key as twin-public_key
 from Rattle.p384spec.specs.P384 use Gx, Gy, Point, affine, infinity, decode_point, encode_point, fdiv, fe2os, i2os, os2i, valid_scalar
@@ -270,3 +272,10 @@ ecdh-ecdh-returns-then-not-to_affine-clause-affine known = ecdh-ecdh-returns-the
 
 pub ecdh-ecdh-returns-clause-affine {𝓁} : ecdh-ecdh-returns-clause-affine-goal {𝓁}
 ecdh-ecdh-returns-clause-affine known = ecdh-ecdh-returns-clause-twin known rcb-laws
+
+-- The keyed clause, where the tactic does not prove it: at the return after to_affine finds
+-- the point at infinity, the affine clause and Order.antt's public_key-valid contradict a
+-- valid scalar, given GroupLaws.
+pub ecdh-public_key-returns-then-not-to_affine-clause-keyed {𝓁} : ecdh-public_key-returns-then-not-to_affine-clause-keyed-goal {𝓁}
+ecdh-public_key-returns-then-not-to_affine-clause-keyed known =
+    λ L v. keyed-of-affine false _ known.args.secret.now (ecdh-public_key-returns-then-not-to_affine-clause-affine known) L v

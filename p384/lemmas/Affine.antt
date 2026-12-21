@@ -2,10 +2,15 @@
 -- SignTwin.antt's and VerifyTwin.antt's theorems applied to `rcb-laws` (Laws.antt). The
 -- `affine` clauses of the public functions' contracts follow from these.
 
+from std.Bool use Bool, false, true
 from std.List use List
-from std.Path use ◌≡◌
+from std.Option use none, some
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+from native.List use replicate
 from Prim.Native.Nat use ℕ
-from Rattle.p384spec.specs.P384 use ecdh, public_key
+from Rattle.p384spec.specs.P384 use ecdh, os2i, public_key, valid_scalar
+from Rattle.p384spec.specs.Lemmas.Window use GroupLaws
+from Rattle.p384spec.specs.Lemmas.Order use public_key-valid
 from Rattle.p384spec.specs.Ecdsa use sign, verify, verify_der
 from Rattle.p384.specs.Ecdh use ecdh_rcb, public_key_rcb
 from Rattle.p384.specs.Ecdsa use sign_rcb, verify_der_rcb, verify_rcb
@@ -28,3 +33,15 @@ verify-affine P M S = verify-is-twin rcb-laws P M S
 
 pub verify_der-affine : (P M S : List ℕ) → verify_der_rcb P M S ≡ verify_der P M S
 verify_der-affine P M S = verify_der-is-twin rcb-laws P M S
+
+-- What public_key's affine clause says, with a valid private key and GroupLaws: the result is
+-- true (Order.antt: dG is not the point at infinity).
+pub keyed-of-affine : (r : Bool) (out s : List ℕ)
+    → elim (public_key s) [ none ↦ (r ≡ false) × (out ≡ replicate 97 0) | some v ↦ (r ≡ true) × (out ≡ v) ]
+    → GroupLaws → valid_scalar (os2i s) ≡ true → r ≡ true
+keyed-of-affine r out s h L v = go (public_key s) refl h
+  where
+    go : (o : _) → public_key s ≡ o
+        → elim o [ none ↦ (r ≡ false) × (out ≡ replicate 97 0) | some v ↦ (r ≡ true) × (out ≡ v) ] → r ≡ true
+    go none e k = absurd (public_key-valid L s v e)
+    go (some w) e k = k.0

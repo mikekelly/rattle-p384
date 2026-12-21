@@ -20,6 +20,7 @@ ghost { use Rattle.p384spec.specs.P384 as twin };
 ghost { from native.List use replicate };
 ghost { from native.Bool use ltb, leb };
 ghost { from Rattle.p384.specs.Lemmas.Twin use RcbLaws };
+ghost { from Rattle.p384spec.specs.Lemmas.Window use GroupLaws };
 
 /// Whether the scalar's integer is in [1, n − 1] (SP 800-56A §5.6.1.2). The two tests are
 /// masks and a subtraction with borrow; their answer is returned, and so is public.
@@ -118,7 +119,8 @@ pub fn to_affine(x: &mut fe, y: &mut fe, r: &point) -> bool
 ///
 /// `secret` is d, 48 octets, big-endian. Returns false, and writes 97 zeros, if d is 0 or not
 /// below n; dG is then not computed. dG is never the point at infinity for d in [1, n − 1],
-/// since G has prime order n; if it were, this would also return false.
+/// since G has prime order n; if it were, this would also return false. The `keyed` clause
+/// says so given `GroupLaws` (p384spec/lemmas/Order.antt), whose associativity is not proved.
 pub fn public_key(secret: &[u8; 48], public: &mut [u8; 97]) -> bool
     ensures {
         elim (specs.public_key_rcb secret.now) [
@@ -138,6 +140,7 @@ pub fn public_key(secret: &[u8; 48], public: &mut [u8; 97]) -> bool
         | Some v ↦ (result ≡ true) × (public.new ≡ v)
         ]
     }
+    ensures keyed { GroupLaws → twin.valid_scalar (twin.os2i secret.now) ≡ true → result ≡ true }
 {
     let mut k: fe = [0u64; 6];
     field::from_bytes(&mut k, secret.split_at(0usize).1);

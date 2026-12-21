@@ -1,0 +1,82 @@
+-- G has order n, given GroupLaws (Window.antt): nG = O as SEC 1 defines nG, and dG ≠ O for
+-- every d in [1, n − 1], so the twin's public_key gives a key for every valid private key.
+--
+-- The twin's window gives nG = O by computation (`window-nG`, as p384spec/kats's base-order);
+-- `window-is-mul` reads that as `mul n G`, given GroupLaws. For d in [1, n − 1], n prime gives
+-- u = d^(n − 2) with u d = 1 + q n (Fermat.antt's ninv-inv), so dG = O would give
+-- G = (1 + q n) G = (u d) G = u (dG) = O. Only associativity is assumed: closure is Curve.antt's.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.List use length
+from native.Nat use div-add-mod, mul_comm
+from std.List use List
+from std.Logic use ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from std.Bool use Bool, cond, false, true
+from Rattle.p384spec.specs.P384 use Gx, Gy, Point, add, affine, encode_point, infinity, mul, n, os2i, public_key, valid_scalar, window_mul
+from Rattle.p384spec.specs.ModN use ninv
+from Rattle.p384spec.specs.Lemmas.Window use GroupLaws, mul-add, on_curve_point, window-is-mul
+from Rattle.p384spec.specs.Lemmas.Fermat use ninv-inv
+
+-- G is a point of the curve.
+pub base-point : on_curve_point (affine Gx Gy)
+base-point = (omega, omega, refl)
+
+-- The twin's window gives nG = O: the kernel computes it.
+pub window-nG : window_mul n (affine Gx Gy) ≡ infinity
+unfolding window_mul
+window-nG = refl
+
+mul-on : (L : GroupLaws) (P : Point) → on_curve_point P → (k : ℕ) → on_curve_point (mul k P)
+mul-on L P h zero = _
+mul-on L P h (suc k) = L.closed _ _ (mul-on L P h k) h
+
+mul-inf : (k : ℕ) → mul k infinity ≡ infinity
+mul-inf zero = refl
+mul-inf (suc k) = ap (λ X. add X infinity) (mul-inf k)
+
+-- (a d)P = a (dP).
+pub mul-mul : (L : GroupLaws) (P : Point) → on_curve_point P → (a d : ℕ) → mul (a * d) P ≡ mul a (mul d P)
+mul-mul L P h zero d =
+    let e : 0 * d ≡ 0 = omega in
+    ap (λ k. mul k P) e
+mul-mul L P h (suc a) d =
+    let e : suc a * d ≡ a * d + d = omega in
+    ap (λ k. mul k P) e ∙ mul-add L P h (a * d) d ∙ ap (λ X. add X (mul d P)) (mul-mul L P h a d)
+
+-- nG = O, SEC 1's nG.
+pub nG : GroupLaws → mul n (affine Gx Gy) ≡ infinity
+nG L = sym (window-is-mul L n (omega) (affine Gx Gy) base-point) ∙ window-nG
+
+-- dG ≠ O for d in [1, n − 1].
+pub dG-nonzero : GroupLaws → (d : ℕ) → 1 ≤ d → d < n → window_mul d (affine Gx Gy) ≢ infinity
+dG-nonzero L d h1 h2 e =
+    let G = affine Gx Gy in
+    let md : mul d G ≡ infinity = sym (window-is-mul L d (omega) G base-point) ∙ e in
+    let u = ninv d in
+    let inv : (d * u) % n ≡ 1 = ninv-inv d (λ z. absurd (omega only (z, h1, h2))) in
+    let q = (d * u) / n in
+    let split : u * d ≡ 1 + q * n = omega only (div-add-mod (d * u) n, inv, mul_comm u d, mul_comm q n) in
+    let lhs : mul (u * d) G ≡ infinity = mul-mul L G base-point u d ∙ ap (mul u) md ∙ mul-inf u in
+    let nq : mul (q * n) G ≡ infinity = mul-mul L G base-point q n ∙ ap (mul q) (nG L) ∙ mul-inf q in
+    let rhs : mul (1 + q * n) G ≡ G = mul-add L G base-point 1 (q * n) ∙ ap (λ X. add (mul 1 G) X) nq in
+    absurd (cc (sym rhs ∙ ap (λ k. mul k G) (sym split) ∙ lhs))
+
+-- So the twin's public_key gives a key for every valid private key.
+abbrev twin-key : Point → Option (List ℕ)
+twin-key A = elim A [ infinity ↦ none | affine x y ↦ some (encode_point x y) ]
+
+pk-form : (s : List ℕ) → valid_scalar (os2i s) ≡ true → public_key s ≡ twin-key (window_mul (os2i s) (affine Gx Gy))
+unfolding public_key
+pk-form s v = ap (λ c. cond c (twin-key (window_mul (os2i s) (affine Gx Gy))) none) v
+
+key-some : (A : Point) → A ≢ infinity → twin-key A ≢ none
+key-some infinity ne e = ne refl
+key-some (affine x y) ne e = cc e
+
+pub public_key-valid : GroupLaws → (s : List ℕ) → valid_scalar (os2i s) ≡ true → public_key s ≢ none
+public_key-valid L s v e =
+    let h1 : 1 ≤ os2i s = grind only (v) in
+    let h2 : os2i s < n = grind only (v) in
+    key-some (window_mul (os2i s) (affine Gx Gy)) (dG-nonzero L (os2i s) h1 h2) (sym (pk-form s v) ∙ e)

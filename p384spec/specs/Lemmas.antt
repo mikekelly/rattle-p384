@@ -9,3 +9,4 @@ pub mod Ring
 pub mod Modp
 pub mod CurveIds
 pub mod Curve
+pub mod Order
