@@ -81,6 +81,7 @@ LEMMAS = {
     'twin-tangent': ('p384spec/specs/P384.antt', '    let x = fsub (fmul l l) (fmul 2 x1) in\n', '    let x = fsub (fmul l l) (fmul 3 x1) in\n',
                      'the twin\'s tangent with 3 x1 for 2 x1'),
     'twin-finv': ('p384spec/specs/P384.antt', 'finv x = fpow x (p - 2)', 'finv x = fpow x (p - 3)', 'the twin\'s inverse as x^(p − 3)'),
+    'twin-n': ('p384spec/specs/P384.antt', 'accc52973\n', 'accc52975\n', 'the twin\'s n with its last digit changed'),
     'rcb-add': ('p384/specs/Rcb.antt', '    let X3 = fsub p4 p1 in\n', '    let X3 = fsub p1 p4 in\n', 'rcb_add with X3 = p1 − p4'),
     'rcb-double': ('p384/specs/Rcb.antt', '    let Z3 = fadd p4 p4 in\n', '    let Z3 = fadd p4 p3 in\n', 'rcb_double with Z3 = p4 + p3'),
     'qmul': ('p384spec/lemmas/Modp.antt', 'A.2 * B.0 + 3 * (A.2 * B.2)', 'A.2 * B.0 + 2 * (A.2 * B.2)',
@@ -91,7 +92,7 @@ LEMMAS = {
 
 LEMMA_FILES = {
     'p384spec/specs': ['P384', 'ModN'],
-    'p384spec/lemmas': ['Pow', 'PowN', 'Window', 'Primes', 'Pocklington', 'Primality', 'Fermat', 'Ring', 'Modp', 'CurveIds', 'Curve'],
+    'p384spec/lemmas': ['Pow', 'PowN', 'Window', 'Primes', 'Pocklington', 'Primality', 'Fermat', 'Ring', 'Modp', 'CurveIds', 'Curve', 'Order'],
     'p384/specs': ['Field', 'Rcb', 'Ecdh'],
     'p384/lemmas': ['Twin', 'RcbIds', 'Laws'],
 }
@@ -128,6 +129,7 @@ def declaration_at(base, rel, line):
 def refused_names(text, base=None):
     """The declarations and functions that a refusal names: `f` has goals ..., ... in `d`, or the
     declaration at a location that an error points to."""
+    text = '\n'.join(l for l in text.splitlines() if ': note:' not in l and 'DependsOnUnadmitted' not in l)
     names = re.findall(r'`([^`\s]+)` has goals', text) + re.findall(r'\(in `([^`]+)`\)', text) + re.findall(r': [A-Za-z]+: in `([^`]+)`', text)
     if base is not None:
         for rel, line in re.findall(r'--> (\S+\.antt):(\d+):\d+', text):
