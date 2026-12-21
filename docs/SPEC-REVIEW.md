@@ -66,7 +66,7 @@ The sources, as read (their hashes are in [SOURCES.md](../SOURCES.md)):
   digit changed; the chord's x-coordinate without its `− x2`; the tangent's with 3x1 for 2x1;
   the table's doubling reading the entry after the right one.
 - **The code**, which is proved to compute `public_key_rcb` and `ecdh_rcb`, passes the CAVP,
-  Wycheproof and OpenSSL tests (README). That argument also trusts the compiler, as any test of
+  Wycheproof and OpenSSL tests ([TESTING.md](TESTING.md)). That argument also trusts the compiler, as any test of
   a compiled program does.
 
 ### ECDSA

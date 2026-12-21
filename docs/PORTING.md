@@ -50,7 +50,7 @@ scalar multiplication; those were compared by reading.
 computes (its doc comment: preconditions such as `0 ≤ eval arg1 < m`, and postconditions such
 as `eval (from_montgomery out1) mod m = (eval (from_montgomery arg1) * eval (from_montgomery arg2)) mod m`),
 which fiat-crypto proves in Coq of its template. This port does not rely on those proofs: it
-proves the ported functions again, in Rattle, against the twin (README, "What is proved").
+proves the ported functions again, in Rattle, against the twin ([CLAIMS.md](CLAIMS.md#the-claims)).
 
 **AUCurves.** Its README describes the field configurations, the group code and the tests, and
 does not say what is proved in Rocq. The headers of its source files do:
@@ -90,7 +90,7 @@ no point of order 2, and gives the a = −3 formulas as Algorithms 4 and 6. This
 code equal to the twin's transcription of the extracted chains (`p384/specs/Rcb.antt`), and,
 separately, that the whole ECDH equals the twin's affine one given `RcbLaws`, which asks more
 than the paper's result: that the transcribed chains compute the law, in the twin's
-representation, with coordinates below p (README, "What is proved").
+representation, with coordinates below p ([CLAIMS.md](CLAIMS.md#the-two-hypotheses)).
 
 ## fiat-crypto's field (`p384/src/fiat.rt`)
 
@@ -107,7 +107,7 @@ representation, with coordinates below p (README, "What is proved").
 | `fiat_p384_to_montgomery`, `fiat_p384_from_montgomery` | `field::to_montgomery` and `field::from_montgomery` call `mul` with R² mod p and with 1 | fiat's two are the same multiplications with the constant folded in, so they compute the same function (their postconditions say so), by other instructions. Calling `mul` saves proving two more 400-line functions. |
 | `fiat_p384_to_bytes`, `fiat_p384_from_bytes` (little-endian, byte by byte) | `field::to_bytes` and `field::from_bytes`, big-endian, by `u64::to_be_bytes` and `u64::from_be_bytes` on each 8-byte group | SEC 1 §2.3.5 and §2.3.6, and so TLS (RFC 9846 §4.3.8.2), are big-endian. |
 | `fiat_p384_opp`, `selectznz`, `set_one`, `msat`, `divstep`, `divstep_precomp` | Not ported | ECDH needs none of them. The check that d is below n uses `subborrowx_u64` against n's words (`field::lt`). `p384_scalar_64.rs`, arithmetic modulo n, is ported in `fiatn.rt` (below). |
-| No contracts | `requires` and `ensures` on every function: words below p in and out, and the value both as the Montgomery equation (with R⁻¹ written out) and as the twin's operation on the elements that the words stand for | The proofs need them; the README says what they claim. |
+| No contracts | `requires` and `ensures` on every function: words below p in and out, and the value both as the Montgomery equation (with R⁻¹ written out) and as the twin's operation on the elements that the words stand for | The proofs need them; [CLAIMS.md](CLAIMS.md) says what they claim. |
 
 fiat's code has additions that are not modular: the top word of each row of products
 (`x29 = (x28 as u64) + x8` and the like) and the sum of a round's last two carries (`x145`).
