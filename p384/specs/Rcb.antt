@@ -3,7 +3,7 @@
 -- doubling), as AUCurves' Rocq extracted them: each step one field operation of the twin, on
 -- the elements that the code's words stand for, in the extracted order and with its names. The
 -- code is proved to compute these. That they compute the twin's group law is `RcbLaws`
--- (p384/lemmas/Twin.antt), which the paper's §3 supports and which is not proved here.
+-- (p384/lemmas/Twin.antt), which the paper's §3 supports and p384/lemmas/Laws.antt proves.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌
 from native.Bool use eqb

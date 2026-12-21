@@ -10,7 +10,8 @@ from Rattle.p384.crate.needs use
     ecdh-ecdh-returns-then-not-to_affine-goal, ecdh-ecdh-returns-goal,
     ecdh-public_key-returns-then-not-scalar_valid-clause-twin-goal, ecdh-public_key-returns-then-not-to_affine-clause-twin-goal,
     ecdh-public_key-returns-clause-twin-goal, ecdh-ecdh-returns-then-not-valid_k-valid_q-clause-twin-goal,
-    ecdh-ecdh-returns-then-not-to_affine-clause-twin-goal, ecdh-ecdh-returns-clause-twin-goal
+    ecdh-ecdh-returns-then-not-to_affine-clause-twin-goal, ecdh-ecdh-returns-clause-twin-goal,
+    ecdh-public_key-returns-then-not-scalar_valid-clause-affine-goal, ecdh-public_key-returns-then-not-to_affine-clause-affine-goal, ecdh-public_key-returns-clause-affine-goal, ecdh-ecdh-returns-then-not-valid_k-valid_q-clause-affine-goal, ecdh-ecdh-returns-then-not-to_affine-clause-affine-goal, ecdh-ecdh-returns-clause-affine-goal
 from Rattle.p384.crate.contracts use field-GX_MONT-value, field-GY_MONT-value, field-ONE_MONT-value
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
 from native.Bool use eqb
@@ -24,6 +25,7 @@ from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
 from Rattle.p384.specs.Field use eval, feval
 from Rattle.p384.specs.Rcb use ProjPoint, affine_to_proj, feval3, proj_to_affine, rcb_window_mul
 from Rattle.p384.specs.Ecdh use decode_check, decoded, ecdh_rcb, public_key_rcb
+from Rattle.p384.specs.Lemmas.Laws use rcb-laws
 from Rattle.p384.specs.Lemmas.Twin use RcbLaws, ecdh-is-twin, public_key-is-twin
 from Rattle.p384spec.specs.P384 use ecdh as twin-ecdh, public_key as twin-public_key
 from Rattle.p384spec.specs.P384 use Gx, Gy, Point, affine, infinity, decode_point, encode_point, fdiv, fe2os, i2os, os2i, valid_scalar
@@ -248,3 +250,23 @@ ecdh-ecdh-returns-then-not-to_affine-clause-twin known =
 pub ecdh-ecdh-returns-clause-twin {𝓁} : ecdh-ecdh-returns-clause-twin-goal {𝓁}
 ecdh-ecdh-returns-clause-twin known =
     λ L. rw (sym (ecdh-is-twin L known.args.secret.now known.args.peer.now)) (ecdh-ecdh-returns known)
+
+-- The affine clauses: the twin clauses with RcbLaws, which lemmas/Laws.antt proves.
+
+pub ecdh-public_key-returns-then-not-scalar_valid-clause-affine {𝓁} : ecdh-public_key-returns-then-not-scalar_valid-clause-affine-goal {𝓁}
+ecdh-public_key-returns-then-not-scalar_valid-clause-affine known = ecdh-public_key-returns-then-not-scalar_valid-clause-twin known rcb-laws
+
+pub ecdh-public_key-returns-then-not-to_affine-clause-affine {𝓁} : ecdh-public_key-returns-then-not-to_affine-clause-affine-goal {𝓁}
+ecdh-public_key-returns-then-not-to_affine-clause-affine known = ecdh-public_key-returns-then-not-to_affine-clause-twin known rcb-laws
+
+pub ecdh-public_key-returns-clause-affine {𝓁} : ecdh-public_key-returns-clause-affine-goal {𝓁}
+ecdh-public_key-returns-clause-affine known = ecdh-public_key-returns-clause-twin known rcb-laws
+
+pub ecdh-ecdh-returns-then-not-valid_k-valid_q-clause-affine {𝓁} : ecdh-ecdh-returns-then-not-valid_k-valid_q-clause-affine-goal {𝓁}
+ecdh-ecdh-returns-then-not-valid_k-valid_q-clause-affine known = ecdh-ecdh-returns-then-not-valid_k-valid_q-clause-twin known rcb-laws
+
+pub ecdh-ecdh-returns-then-not-to_affine-clause-affine {𝓁} : ecdh-ecdh-returns-then-not-to_affine-clause-affine-goal {𝓁}
+ecdh-ecdh-returns-then-not-to_affine-clause-affine known = ecdh-ecdh-returns-then-not-to_affine-clause-twin known rcb-laws
+
+pub ecdh-ecdh-returns-clause-affine {𝓁} : ecdh-ecdh-returns-clause-affine-goal {𝓁}
+ecdh-ecdh-returns-clause-affine known = ecdh-ecdh-returns-clause-twin known rcb-laws

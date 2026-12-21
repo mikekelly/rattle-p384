@@ -3,3 +3,4 @@ pub mod VerifyTwin
 pub mod SignTwin
 pub mod RcbIds
 pub mod Laws
+pub mod Affine

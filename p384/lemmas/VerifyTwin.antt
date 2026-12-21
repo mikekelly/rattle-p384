@@ -1,5 +1,5 @@
--- From the code's ECDSA verification to the twin's, given `RcbLaws` (Twin.antt), which is not
--- proved here.
+-- From the code's ECDSA verification to the twin's, given `RcbLaws` (Twin.antt), which
+-- Laws.antt proves; Affine.antt applies `verify-is-twin` and `verify_der-is-twin` to it.
 --
 -- The code is proved to compute verify_rcb and verify_der_rcb (specs/Ecdsa.antt): the twin's
 -- verify and verify_der with u1 G + u2 Q computed by the RCB window for each product and one

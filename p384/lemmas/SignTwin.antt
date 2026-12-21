@@ -1,5 +1,5 @@
 -- From the code's specification of signing to the twin's, given `RcbLaws` (Twin.antt), which
--- is not proved here.
+-- Laws.antt proves; Affine.antt applies `sign-is-twin` to it.
 --
 -- sign_rcb (specs/Ecdsa.antt) is the twin's sign with kG computed as the code does it:
 -- kG_rcb k = proj_to_affine (rcb_window_mul k (Gx, Gy, 1)). Given `RcbLaws`, that is the

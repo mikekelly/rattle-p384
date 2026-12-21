@@ -9,7 +9,8 @@ from Rattle.p384.crate.needs use
     signing-candidate-returns-then-not-ok-goal, signing-candidate-returns-goal,
     signing-sign-returns-then-not-scalar_valid-goal, signing-sign-returns-then-not-scalar_valid-clause-twin-goal,
     signing-sign-loop-c-init-goal, signing-sign-returns-then-candidate-goal, signing-sign-returns-then-candidate-clause-twin-goal,
-    signing-sign-loop-c-preserved-goal, signing-sign-returns-goal, signing-sign-returns-clause-twin-goal
+    signing-sign-loop-c-preserved-goal, signing-sign-returns-goal, signing-sign-returns-clause-twin-goal,
+    signing-sign-returns-then-not-scalar_valid-clause-affine-goal, signing-sign-returns-then-candidate-clause-affine-goal, signing-sign-returns-clause-affine-goal
 from Rattle.p384.crate.contracts use field-GX_MONT-value, field-GY_MONT-value, field-ONE_MONT-value
 from Rattle.p384.crate.proofs.Der use set-mid
 from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
@@ -27,6 +28,7 @@ from std.Option use Option, none, some
 from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
 from Rattle.fips180.specs.Sha2 use sha384
 from Rattle.fips180.specs.Hmac use hmac_sha384
+from Rattle.p384.specs.Lemmas.Laws use rcb-laws
 from Rattle.p384.specs.Field use eval, feval, neval
 from Rattle.p384.specs.Rcb use ProjPoint, feval3, proj_to_affine, rcb_window_mul
 from Rattle.p384.specs.Ecdsa use attempt_rcb, kG_rcb, sign_rcb
@@ -412,3 +414,14 @@ signing-sign-returns-then-candidate-clause-twin known =
 pub signing-sign-returns-clause-twin {𝓁} : signing-sign-returns-clause-twin-goal {𝓁}
 signing-sign-returns-clause-twin known =
     λ L. rw (sym (sign-is-twin L known.args.secret.now known.args.message.now)) (signing-sign-returns known)
+
+-- The affine clauses: the twin clauses with RcbLaws, which lemmas/Laws.antt proves.
+
+pub signing-sign-returns-then-not-scalar_valid-clause-affine {𝓁} : signing-sign-returns-then-not-scalar_valid-clause-affine-goal {𝓁}
+signing-sign-returns-then-not-scalar_valid-clause-affine known = signing-sign-returns-then-not-scalar_valid-clause-twin known rcb-laws
+
+pub signing-sign-returns-then-candidate-clause-affine {𝓁} : signing-sign-returns-then-candidate-clause-affine-goal {𝓁}
+signing-sign-returns-then-candidate-clause-affine known = signing-sign-returns-then-candidate-clause-twin known rcb-laws
+
+pub signing-sign-returns-clause-affine {𝓁} : signing-sign-returns-clause-affine-goal {𝓁}
+signing-sign-returns-clause-affine known = signing-sign-returns-clause-twin known rcb-laws

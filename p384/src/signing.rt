@@ -157,6 +157,12 @@ pub fn sign(secret: &[u8; 48], message: &[u8], signature: &mut [u8; 96]) -> bool
         | Some v ↦ (result ≡ true) × (signature.new ≡ v)
         ]
     }
+    ensures affine {
+        elim (ecdsa.sign secret.now message.now) [
+          None ↦ (result ≡ false) × (signature.new ≡ replicate 96 0)
+        | Some v ↦ (result ≡ true) × (signature.new ≡ v)
+        ]
+    }
 {
     let mut d: fe = [0u64; 6];
     field::from_bytes(&mut d, secret.split_at(0usize).1);

@@ -1,4 +1,4 @@
--- From the code's specification to the twin, given `RcbLaws`, which is not proved here.
+-- From the code's specification to the twin, given `RcbLaws`, which Laws.antt proves.
 --
 -- The code is proved to compute public_key_rcb and ecdh_rcb (specs/Ecdh.antt): the twin's
 -- public_key and ecdh with the scalar multiplication done by the RCB formulas in projective
@@ -15,10 +15,10 @@
 -- transcribed here compute that law, that the twin's representation holds (Z ≠ 0 with X/Z and
 -- Y/Z the canonical residues of the sum, or (0 : Y : 0) with Y ≠ 0), that every coordinate is
 -- below p, and that the sum is a point of the curve, which is closure of the group law. It
--- rests on p being prime and on the curve having no point of order 2. An independent review
--- checked it symbolically and numerically outside AnTT (docs/SPEC-REVIEW.md); AnTT has not.
--- Everything else is proved: the tables, the digits, the selection by digit, the windows,
--- the decoding and the encodings agree.
+-- rests on p being prime and on the curve having no point of order 2. Laws.antt proves it
+-- (`rcb-laws`), and Affine.antt applies this file's theorems to it. Everything else here is
+-- proved too: the tables, the digits, the selection by digit, the windows, the decoding and
+-- the encodings agree.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from native.Bool use eqb, leb, ltb

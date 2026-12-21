@@ -5,8 +5,9 @@
 -- `mul`. This file proves `window_mul k P ≡ mul k P` for every k below 2^384 and every point P
 -- of the curve, given `GroupLaws`: that the sum of two points of the curve is one, and that the
 -- addition is associative on them. Those are among the group axioms that SEC 1 §2.2.1 and
--- SP 800-186 §2.1.1 state of the curve's points; they are not proved here. The identity laws
--- hold of the twin's `add` by its definition.
+-- SP 800-186 §2.1.1 state of the curve's points. Closure is proved (Curve.antt's `closed`);
+-- associativity is not, so GroupLaws stays a hypothesis. The identity laws hold of the twin's
+-- `add` by its definition.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from native.Bool use eqb

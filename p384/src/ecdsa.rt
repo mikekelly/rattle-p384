@@ -3,7 +3,8 @@
 //! p384spec/specs/Ecdsa.antt, and the code-level specification, p384/specs/Ecdsa.antt, which
 //! is the twin with the code's scalar multiplication (the RCB formulas in projective
 //! coordinates, as for ECDH). Each function's first clause is unconditional; the `twin`
-//! clauses assume `RcbLaws` (p384/lemmas/Twin.antt), as ECDH's do.
+//! clauses assume `RcbLaws` (p384/lemmas/Twin.antt), as ECDH's do, and the `affine` clauses,
+//! the same without the premise, follow from `rcb-laws` (p384/lemmas/Laws.antt).
 //!
 //! - `sign(secret, message, signature)`: r ‖ s, 48 octets each, big-endian.
 //! - `signature_to_der(signature, out)`: the DER Ecdsa-Sig-Value (RFC 3279 §2.2.3) of r ‖ s,
@@ -39,6 +40,12 @@ pub fn sign(secret: &[u8; 48], message: &[u8], signature: &mut [u8; 96]) -> bool
         | Some v ↦ (result ≡ true) × (signature.new ≡ v)
         ]
     }
+    ensures affine {
+        elim (ecdsa.sign secret.now message.now) [
+          None ↦ (result ≡ false) × (signature.new ≡ replicate 96 0)
+        | Some v ↦ (result ≡ true) × (signature.new ≡ v)
+        ]
+    }
 {
     signing::sign(secret, message, signature)
 }
@@ -58,6 +65,7 @@ pub fn signature_to_der(signature: &[u8; 96], out: &mut [u8; 104]) -> usize
 pub fn verify(public: &[u8; 97], message: &[u8], signature: &[u8; 96]) -> bool
     ensures { result ≡ specs.verify_rcb public.now message.now signature.now }
     ensures twin { RcbLaws → result ≡ ecdsa.verify public.now message.now signature.now }
+    ensures affine { result ≡ ecdsa.verify public.now message.now signature.now }
 {
     verifying::verify(public, message, signature)
 }
@@ -67,6 +75,7 @@ pub fn verify(public: &[u8; 97], message: &[u8], signature: &[u8; 96]) -> bool
 pub fn verify_der(public: &[u8; 97], message: &[u8], signature: &[u8]) -> bool
     ensures { result ≡ specs.verify_der_rcb public.now message.now signature.now }
     ensures twin { RcbLaws → result ≡ ecdsa.verify_der public.now message.now signature.now }
+    ensures affine { result ≡ ecdsa.verify_der public.now message.now signature.now }
 {
     verifying::verify_der(public, message, signature)
 }

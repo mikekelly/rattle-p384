@@ -132,6 +132,12 @@ pub fn public_key(secret: &[u8; 48], public: &mut [u8; 97]) -> bool
         | Some v ↦ (result ≡ true) × (public.new ≡ v)
         ]
     }
+    ensures affine {
+        elim (twin.public_key secret.now) [
+          None ↦ (result ≡ false) × (public.new ≡ replicate 97 0)
+        | Some v ↦ (result ≡ true) × (public.new ≡ v)
+        ]
+    }
 {
     let mut k: fe = [0u64; 6];
     field::from_bytes(&mut k, secret.split_at(0usize).1);
@@ -172,6 +178,12 @@ pub fn ecdh(secret: &[u8; 48], peer: &[u8; 97], shared: &mut [u8; 48]) -> bool
     }
     ensures twin {
         RcbLaws → elim (twin.ecdh secret.now peer.now) [
+          None ↦ (result ≡ false) × (shared.new ≡ replicate 48 0)
+        | Some z ↦ (result ≡ true) × (shared.new ≡ z)
+        ]
+    }
+    ensures affine {
+        elim (twin.ecdh secret.now peer.now) [
           None ↦ (result ≡ false) × (shared.new ≡ replicate 48 0)
         | Some z ↦ (result ≡ true) × (shared.new ≡ z)
         ]

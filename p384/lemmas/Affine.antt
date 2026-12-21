@@ -1,0 +1,30 @@
+-- The code's specification is the twin, for every input, with no hypothesis: Twin.antt's,
+-- SignTwin.antt's and VerifyTwin.antt's theorems applied to `rcb-laws` (Laws.antt). The
+-- `affine` clauses of the public functions' contracts follow from these.
+
+from std.List use List
+from std.Path use ◌≡◌
+from Prim.Native.Nat use ℕ
+from Rattle.p384spec.specs.P384 use ecdh, public_key
+from Rattle.p384spec.specs.Ecdsa use sign, verify, verify_der
+from Rattle.p384.specs.Ecdh use ecdh_rcb, public_key_rcb
+from Rattle.p384.specs.Ecdsa use sign_rcb, verify_der_rcb, verify_rcb
+from Rattle.p384.specs.Lemmas.Twin use ecdh-is-twin, public_key-is-twin
+from Rattle.p384.specs.Lemmas.SignTwin use sign-is-twin
+from Rattle.p384.specs.Lemmas.VerifyTwin use verify-is-twin, verify_der-is-twin
+from Rattle.p384.specs.Lemmas.Laws use rcb-laws
+
+pub public_key-affine : (s : List ℕ) → public_key_rcb s ≡ public_key s
+public_key-affine s = public_key-is-twin rcb-laws s
+
+pub ecdh-affine : (s M : List ℕ) → ecdh_rcb s M ≡ ecdh s M
+ecdh-affine s M = ecdh-is-twin rcb-laws s M
+
+pub sign-affine : (s M : List ℕ) → sign_rcb s M ≡ sign s M
+sign-affine s M = sign-is-twin rcb-laws s M
+
+pub verify-affine : (P M S : List ℕ) → verify_rcb P M S ≡ verify P M S
+verify-affine P M S = verify-is-twin rcb-laws P M S
+
+pub verify_der-affine : (P M S : List ℕ) → verify_der_rcb P M S ≡ verify_der P M S
+verify_der-affine P M S = verify_der-is-twin rcb-laws P M S

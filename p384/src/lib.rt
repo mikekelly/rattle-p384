@@ -11,14 +11,16 @@
 //! Each is proved to compute its counterpart in p384/specs/Ecdh.antt: the P-384 twin's
 //! (p384spec/specs/P384.antt), with the scalar multiplication done by the code's formulas, the
 //! complete formulas of Renes, Costello and Batina (EUROCRYPT 2016, Algorithms 4 and 6) in
-//! projective coordinates. A second clause states the twin's own answer, given `RcbLaws`
-//! (p384/lemmas/Twin.antt): that those formulas, on coordinates below p, compute the twin's
-//! affine group law. The twin computes dQ by a 4-bit window, which is proved to be Q added to
-//! itself d times, SEC 1's dQ, given `GroupLaws` (p384spec/lemmas/Window.antt): closure and
-//! associativity of the affine addition. Neither `RcbLaws` nor `GroupLaws` is proved here, and
-//! nothing is proved about timing. `ecdsa`'s functions have contracts of the same two kinds
-//! (src/ecdsa.rt). These, with `ecdsa`'s five functions, are the library's whole interface: the
-//! modules that implement them are private.
+//! projective coordinates. A second clause, `twin`, states the twin's own answer given
+//! `RcbLaws` (p384/lemmas/Twin.antt): that those formulas, on coordinates below p, compute the
+//! twin's affine group law. `RcbLaws` is proved (`rcb-laws`, p384/lemmas/Laws.antt), so a third
+//! clause, `affine`, states the twin's answer with no hypothesis. The twin computes dQ by a
+//! 4-bit window, which is proved to be Q added to itself d times, SEC 1's dQ, given `GroupLaws`
+//! (p384spec/lemmas/Window.antt): closure and associativity of the affine addition. Closure is
+//! proved (`closed`, p384spec/lemmas/Curve.antt); associativity is not, and nothing is proved
+//! about timing. `ecdsa`'s functions have contracts of the same three kinds (src/ecdsa.rt).
+//! These, with `ecdsa`'s five functions, are the library's whole interface: the modules that
+//! implement them are private.
 
 #![targets("x86_64-linux")]
 #![total]
