@@ -12,7 +12,8 @@ from Rattle.p384.crate.needs use
     ecdh-public_key-returns-clause-twin-goal, ecdh-ecdh-returns-then-not-valid_k-valid_q-clause-twin-goal,
     ecdh-ecdh-returns-then-not-to_affine-clause-twin-goal, ecdh-ecdh-returns-clause-twin-goal,
     ecdh-public_key-returns-then-not-scalar_valid-clause-affine-goal, ecdh-public_key-returns-then-not-to_affine-clause-affine-goal, ecdh-public_key-returns-clause-affine-goal, ecdh-ecdh-returns-then-not-valid_k-valid_q-clause-affine-goal, ecdh-ecdh-returns-then-not-to_affine-clause-affine-goal, ecdh-ecdh-returns-clause-affine-goal,
-    ecdh-public_key-returns-then-not-to_affine-clause-keyed-goal
+    ecdh-public_key-returns-then-not-to_affine-clause-keyed-goal,
+    ecdh-public_key-returns-then-not-to_affine-clause-succeeds-goal
 from Rattle.p384.crate.contracts use field-GX_MONT-value, field-GY_MONT-value, field-ONE_MONT-value
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
 from native.Bool use eqb
@@ -28,6 +29,7 @@ from Rattle.p384.specs.Rcb use ProjPoint, affine_to_proj, feval3, proj_to_affine
 from Rattle.p384.specs.Ecdh use decode_check, decoded, ecdh_rcb, public_key_rcb
 from Rattle.p384.specs.Lemmas.Laws use rcb-laws
 from Rattle.p384.specs.Lemmas.Affine use keyed-of-affine
+from Rattle.p384.specs.Lemmas.Assoc use group-laws
 from Rattle.p384.specs.Lemmas.Twin use RcbLaws, ecdh-is-twin, public_key-is-twin
 from Rattle.p384spec.specs.P384 use ecdh as twin-ecdh, public_key as twin-public_key
 from Rattle.p384spec.specs.P384 use Gx, Gy, Point, affine, infinity, decode_point, encode_point, fdiv, fe2os, i2os, os2i, valid_scalar
@@ -279,3 +281,8 @@ ecdh-ecdh-returns-clause-affine known = ecdh-ecdh-returns-clause-twin known rcb-
 pub ecdh-public_key-returns-then-not-to_affine-clause-keyed {𝓁} : ecdh-public_key-returns-then-not-to_affine-clause-keyed-goal {𝓁}
 ecdh-public_key-returns-then-not-to_affine-clause-keyed known =
     λ L v. keyed-of-affine false _ known.args.secret.now (ecdh-public_key-returns-then-not-to_affine-clause-affine known) L v
+
+-- The same with GroupLaws proved (lemmas/Assoc.antt): a valid private key always gives a key.
+pub ecdh-public_key-returns-then-not-to_affine-clause-succeeds {𝓁} : ecdh-public_key-returns-then-not-to_affine-clause-succeeds-goal {𝓁}
+ecdh-public_key-returns-then-not-to_affine-clause-succeeds known =
+    λ v. ecdh-public_key-returns-then-not-to_affine-clause-keyed known group-laws v

@@ -69,6 +69,22 @@ zero-mul c u h =
     let e : (c * u) % p ≡ (c * (u % p)) % p = ring p p-pos (reify atom) refl in
     e ∙ ap (λ w. (c * w) % p) h ∙ omega
 
+-- A cross difference a b − c d is 0 modulo p if one with congruent factors is.
+pub cross4 : (u v w z u' v' w' z' : ℕ) → u % p ≡ u' % p → v % p ≡ v' % p → w % p ≡ w' % p → z % p ≡ z' % p
+    → (u' * v' + (p - 1) * (w' * z')) % p ≡ 0 → (u * v + (p - 1) * (w * z)) % p ≡ 0
+cross4 u v w z u' v' w' z' hu hv hw hz h =
+    let e1 : (u * v + (p - 1) * (w * z)) % p ≡ (u % p * (v % p) + (p - 1) * (w % p * (z % p))) % p = ring p p-pos (reify atom) refl in
+    let e2 : (u' % p * (v' % p) + (p - 1) * (w' % p * (z' % p))) % p ≡ (u' * v' + (p - 1) * (w' * z')) % p = ring p p-pos (reify atom) refl in
+    e1 ∙ ap (λ t. (t * (v % p) + (p - 1) * (w % p * (z % p))) % p) hu ∙ ap (λ t. (u' % p * t + (p - 1) * (w % p * (z % p))) % p) hv
+      ∙ ap (λ t. (u' % p * (v' % p) + (p - 1) * (t * (z % p))) % p) hw ∙ ap (λ t. (u' % p * (v' % p) + (p - 1) * (w' % p * t)) % p) hz
+      ∙ e2 ∙ h
+
+-- A summand that changes nothing modulo p is 0 modulo p.
+pub add-cancel : (u v : ℕ) → (u + v) % p ≡ u % p → v % p ≡ 0
+add-cancel u v h =
+    let e : v % p ≡ (u + v + (p - 1) * u) % p = ring p p-pos (reify atom) refl in
+    e ∙ zero-of-eq (u + v) u h
+
 -- A product of two numbers that are not 0 modulo p is not 0 modulo p.
 pub nz-mul : (u v : ℕ) → u % p ≢ 0 → v % p ≢ 0 → (u * v) % p ≢ 0
 nz-mul u v hu hv z = elim (mul-zero-p u v z) [ inl x ↦ hu x | inr y ↦ hv y ]
@@ -100,6 +116,10 @@ curve-zero x y h =
     let e1 : (y * y) % p ≡ fmul y y % p = ring p p-pos (reify atom) refl in
     let e2 : fadd (fadd (fmul (fmul x x) x) (fmul a x)) b % p ≡ (x * x * x + a * x + b) % p = ring p p-pos (reify atom) refl in
     zero-of-eq (y * y) (x * x * x + a * x + b) (e1 ∙ ap (λ u. u % p) e ∙ e2)
+
+-- The equation as RingCurve.antt's rules take it.
+pub curve-eqn : (x y : ℕ) → Cv x y % p ≡ 0 → (y * y) % p ≡ (x * x * x + a * x + b) % p
+curve-eqn x y h = eq-of-zero (y * y) (x * x * x + a * x + b) h
 
 pub on-curve-of : (x y : ℕ) → Cv x y % p ≡ 0 → on_curve x y ≡ true
 on-curve-of x y h =

@@ -40,7 +40,7 @@ zero-below u h z = sym (below u h) ∙ z
 nz-of : (u : ℕ) → u % p ≢ 0 → u ≢ 0
 nz-of u h e = h (ap (λ v. v % p) e)
 
-nz-below : (u : ℕ) → u < p → u ≢ 0 → u % p ≢ 0
+pub nz-below : (u : ℕ) → u < p → u ≢ 0 → u % p ≢ 0
 nz-below u h ne z = ne (zero-below u h z)
 
 zero-mod : (u : ℕ) → u ≡ 0 → u % p ≡ 0
@@ -58,7 +58,7 @@ double-range : (R : ProjPoint) → in_range (rcb_double R)
 double-range R = (mod-below _, mod-below _, mod-below _)
 
 -- Coordinates below p that stand for (x, y): X ≡ x Z and Y ≡ y Z, exactly, as residues.
-rep : (R : ProjPoint) (x y : ℕ) → in_range R → represents R (affine x y)
+pub rep : (R : ProjPoint) (x y : ℕ) → in_range R → represents R (affine x y)
     → (R.0 ≡ (x * R.2) % p) × (R.1 ≡ (y * R.2) % p) × (R.2 % p ≢ 0)
 rep R x y r h =
     let hz : R.2 % p ≢ 0 = nz-below R.2 r.2 h.0 in

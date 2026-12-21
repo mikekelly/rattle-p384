@@ -6,6 +6,7 @@ pub mod Pocklington
 pub mod Primality
 pub mod Fermat
 pub mod Ring
+pub mod RingCurve
 pub mod Modp
 pub mod CurveIds
 pub mod Curve

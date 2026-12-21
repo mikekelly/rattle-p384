@@ -1,0 +1,127 @@
+-- `GroupLaws` (p384spec/lemmas/Window.antt), proved: the twin's addition is associative on the
+-- curve's points, and closed (Curve.antt). So the twin's window is SEC 1's scalar multiple, G has
+-- order n, and the twin's public_key gives a key for every valid private key, with no hypothesis.
+--
+-- For three affine points, L = rcb_add (rcb_add P1 P2) P3 stands for (P1 + P2) + P3 and
+-- R = rcb_add P1 (rcb_add P2 P3) for P1 + (P2 + P3) (Laws.antt's add-good, twice), each point
+-- written (x : y : 1); AssocIds.antt proves X_L Z_R ≡ X_R Z_L and Y_L Z_R ≡ Y_R Z_L modulo p,
+-- and two triples in the twin's representation with those cross products equal stand for the
+-- same point (`same-point`). The formulas being complete, no case analysis is needed but for the
+-- point at infinity, where associativity holds by the twin's definition of add.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from std.Bool use Bool, true
+from std.List use List
+from std.Logic use inl, inr, ◌≢◌
+from std.Option use none
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.p384spec.specs.P384 use Gx, Gy, Point, add, affine, fdiv, finv, fmul, infinity, mul, n, os2i, p, public_key, valid_scalar, window_mul
+from Rattle.p384spec.specs.Lemmas.Window use GroupLaws, on_curve_point, window-is-mul
+from Rattle.p384spec.specs.Lemmas.Order use dG-nonzero, nG, public_key-valid
+from Rattle.p384spec.specs.Lemmas.Fermat use mul-zero-p
+from Rattle.p384spec.specs.Lemmas.Modp use below, curve-zero, eq-of-zero, nz-mul, zero-mul
+from Rattle.p384spec.specs.Lemmas.Ring use atom, ring
+from Rattle.p384spec.specs.Lemmas.Modp use p-pos
+from Rattle.p384spec.specs.Lemmas.Curve use closed
+from Rattle.p384.specs.Rcb use ProjPoint, rcb_add
+from Rattle.p384.specs.Lemmas.Twin use good
+from Rattle.p384.specs.Lemmas.Laws use add-good, nz-below, rep
+from Rattle.p384.specs.Lemmas.AssocIds use chain-cross-X, chain-cross-Y
+
+-- (x : y : 1) stands for (x, y).
+good1 : (x y : ℕ) → on_curve_point (affine x y) → good (x, y, 1) (affine x y)
+good1 x y o =
+    let i1 : finv 1 ≡ 1 = refl in
+    let one : fdiv x 1 ≡ x = ap (fmul x) i1 ∙ omega only (o.0) in
+    let one' : fdiv y 1 ≡ y = ap (fmul y) i1 ∙ omega only (o.1) in
+    ((o.0, o.1, omega), (λ e. absurd (cc e), one, one'), o)
+
+-- A product that is 0 modulo p with a factor that is not: the other factor is.
+other-zero : (c u : ℕ) → c % p ≢ 0 → (c * u) % p ≡ 0 → u % p ≡ 0
+other-zero c u hc h = elim (mul-zero-p c u h) [ inl x ↦ absurd (hc x) | inr y ↦ y ]
+
+-- x' ≡ x modulo p from Z Z' (x − x') ≡ 0, the coordinates standing for x and x'.
+coord : (U V Z W x y : ℕ) → x < p → y < p → U ≡ (x * Z) % p → V ≡ (y * W) % p → (Z * W) % p ≢ 0
+    → (U * W + (p - 1) * (V * Z)) % p ≡ 0 → x ≡ y
+coord U V Z W x y hx hy eU eV nz h =
+    let e1 : ((Z * W) * (x + (p - 1) * y)) % p ≡ (((x * Z) % p) * W + (p - 1) * (((y * W) % p) * Z)) % p =
+        ring p p-pos (reify atom) refl in
+    let e2 : (((x * Z) % p) * W + (p - 1) * (((y * W) % p) * Z)) % p ≡ (U * W + (p - 1) * (V * Z)) % p =
+        ap₂ (λ u v. (u * W + (p - 1) * (v * Z)) % p) (sym eU) (sym eV) in
+    let z : (x + (p - 1) * y) % p ≡ 0 = other-zero (Z * W) (x + (p - 1) * y) nz (e1 ∙ e2 ∙ h) in
+    sym (below x hx) ∙ eq-of-zero x y z ∙ below y hy
+
+-- Two triples in the twin's representation whose cross products agree stand for the same point.
+pub same-point : (L R : ProjPoint) (P Q : Point) → good L P → good R Q
+    → (L.0 * R.2 + (p - 1) * (R.0 * L.2)) % p ≡ 0 → (L.1 * R.2 + (p - 1) * (R.1 * L.2)) % p ≡ 0 → P ≡ Q
+same-point L R infinity infinity gl gr ex ey = refl
+same-point L R infinity (affine x y) gl gr ex ey =
+    let n1 : L.1 % p ≢ 0 = nz-below L.1 gl.0.1 gl.1.2 in
+    let n2 : R.2 % p ≢ 0 = nz-below R.2 gr.0.2 gr.1.0 in
+    let e : (L.1 * R.2 + (p - 1) * (R.1 * L.2)) % p ≡ (L.1 * R.2) % p =
+        ap (λ u. (L.1 * R.2 + (p - 1) * (R.1 * u)) % p) gl.1.1 ∙ omega in
+    absurd (nz-mul L.1 R.2 n1 n2 (sym e ∙ ey))
+same-point L R (affine x y) infinity gl gr ex ey =
+    let n1 : R.1 % p ≢ 0 = nz-below R.1 gr.0.1 gr.1.2 in
+    let n2 : L.2 % p ≢ 0 = nz-below L.2 gl.0.2 gl.1.0 in
+    let e : (L.1 * R.2 + (p - 1) * (R.1 * L.2)) % p ≡ ((p - 1) * (R.1 * L.2)) % p =
+        ap (λ u. (L.1 * u + (p - 1) * (R.1 * L.2)) % p) gr.1.1 ∙ omega in
+    let back : (R.1 * L.2) % p ≡ ((p - 1) * ((p - 1) * (R.1 * L.2))) % p = ring p p-pos (reify atom) refl in
+    absurd (nz-mul R.1 L.2 n1 n2 (back ∙ zero-mul (p - 1) ((p - 1) * (R.1 * L.2)) (sym e ∙ ey)))
+same-point L R (affine x y) (affine x' y') gl gr ex ey =
+    let qL = rep L x y gl.0 gl.1 in
+    let qR = rep R x' y' gr.0 gr.1 in
+    let nz : (L.2 * R.2) % p ≢ 0 = nz-mul L.2 R.2 qL.2 qR.2 in
+    ap₂ affine (coord L.0 R.0 L.2 R.2 x x' gl.2.0 gr.2.0 qL.0 qR.0 nz ex) (coord L.1 R.1 L.2 R.2 y y' gl.2.1 gr.2.1 qL.1 qR.1 nz ey)
+
+assoc-affine : (x1 y1 x2 y2 x3 y3 : ℕ) → on_curve_point (affine x1 y1) → on_curve_point (affine x2 y2)
+    → on_curve_point (affine x3 y3)
+    → add (add (affine x1 y1) (affine x2 y2)) (affine x3 y3) ≡ add (affine x1 y1) (add (affine x2 y2) (affine x3 y3))
+assoc-affine x1 y1 x2 y2 x3 y3 o1 o2 o3 =
+    let g1 = good1 x1 y1 o1 in
+    let g2 = good1 x2 y2 o2 in
+    let g3 = good1 x3 y3 o3 in
+    let A = affine x1 y1 in
+    let B = affine x2 y2 in
+    let C = affine x3 y3 in
+    let gS = add-good (x1, y1, 1) (x2, y2, 1) A B g1 g2 in
+    let gL = add-good (rcb_add (x1, y1, 1) (x2, y2, 1)) (x3, y3, 1) (add A B) C gS g3 in
+    let gT = add-good (x2, y2, 1) (x3, y3, 1) B C g2 g3 in
+    let gR = add-good (x1, y1, 1) (rcb_add (x2, y2, 1) (x3, y3, 1)) A (add B C) g1 gT in
+    let c1 = curve-zero x1 y1 o1.2 in
+    let c2 = curve-zero x2 y2 o2.2 in
+    let c3 = curve-zero x3 y3 o3.2 in
+    same-point (rcb_add (rcb_add (x1, y1, 1) (x2, y2, 1)) (x3, y3, 1)) (rcb_add (x1, y1, 1) (rcb_add (x2, y2, 1) (x3, y3, 1)))
+      (add (add A B) C) (add A (add B C)) gL gR (chain-cross-X x1 y1 x2 y2 x3 y3 c1 c2 c3) (chain-cross-Y x1 y1 x2 y2 x3 y3 c1 c2 c3)
+
+add-inf : (A : Point) → add A infinity ≡ A
+add-inf infinity = refl
+add-inf (affine x y) = refl
+
+pub assoc : (A B C : Point) → on_curve_point A → on_curve_point B → on_curve_point C → add (add A B) C ≡ add A (add B C)
+assoc infinity B C oa ob oc = refl
+assoc (affine x1 y1) infinity C oa ob oc = refl
+assoc (affine x1 y1) (affine x2 y2) infinity oa ob oc = add-inf (add (affine x1 y1) (affine x2 y2))
+assoc (affine x1 y1) (affine x2 y2) (affine x3 y3) oa ob oc = assoc-affine x1 y1 x2 y2 x3 y3 oa ob oc
+
+-- GroupLaws holds.
+pub group-laws : GroupLaws
+group-laws = record { closed = closed; assoc = assoc }
+
+-- ---- Window.antt's and Order.antt's theorems, with GroupLaws instantiated.
+
+-- The twin's window is SEC 1's scalar multiple: kP is P added to itself k times.
+pub window-is-mul-proved : (k : ℕ) → k < 2 ^ 384 → (P : Point) → on_curve_point P → window_mul k P ≡ mul k P
+window-is-mul-proved k hk P h = window-is-mul group-laws k hk P h
+
+-- nG = O, SEC 1's nG.
+pub nG-proved : mul n (affine Gx Gy) ≡ infinity
+nG-proved = nG group-laws
+
+-- dG ≠ O for d in [1, n − 1].
+pub dG-nonzero-proved : (d : ℕ) → 1 ≤ d → d < n → window_mul d (affine Gx Gy) ≢ infinity
+dG-nonzero-proved d h1 h2 = dG-nonzero group-laws d h1 h2
+
+-- The twin's public_key gives a key for every valid private key.
+pub public_key-valid-proved : (s : List ℕ) → valid_scalar (os2i s) ≡ true → public_key s ≢ none
+public_key-valid-proved s v = public_key-valid group-laws s v

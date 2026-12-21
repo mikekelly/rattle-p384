@@ -1,0 +1,198 @@
+-- Identities modulo m and curve equations, with no cofactor written: Ring.antt's normal forms,
+-- reduced by rules y² → x³ + a x + b (atom iy by a cubic in atom ix) before they are compared.
+-- `ring-red m h a b rules (reify atom) hs refl` proves s % m ≡ t % m when the reduced normal
+-- forms of s and t agree, given hs: for each rule (iy, ix), that the atoms at those places of
+-- what `reify` found satisfy y² ≡ x³ + a x + b modulo m. A reduction takes the terms whose
+-- exponent of y is at least 2, divides them by y² (which keeps their order) and multiplies them
+-- by the cubic, three merges of sorted lists; a number of rounds over the rules is given. Only
+-- soundness is proved: a reduction that is not complete can only make a check fail.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bool use eqb, leb
+from native.List use length
+from native.Nat use add-mod, mul-mod, mod-mod, pow-add, pow-suc, pow-zero
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.p384spec.specs.Lemmas.Pocklington use and-true
+from Rattle.p384spec.specs.Lemmas.Ring use
+    Ex, Read, at, atom, cons_nz, ev, hd, mev, mev-unit, norm, norm-sound, okc, padd, padd-sound, peq, peq-sound, pev, pev-cons_nz,
+    pmod, pmod-sound, pmul, pmul-sound, tl, unit
+
+-- ---- Exponents of one atom.
+
+abbrev pub mget : List ℕ → ℕ → ℕ
+mget [] i = 0
+mget (k ∷ e) zero = k
+mget (k ∷ e) (suc i) = mget e i
+
+abbrev pub mlow : List ℕ → ℕ → List ℕ
+mlow [] i = []
+mlow (k ∷ e) zero = (k - 2) ∷ e
+mlow (k ∷ e) (suc i) = k ∷ mlow e i
+
+at-zero : (σ : List ℕ) → at σ 0 ≡ hd σ
+at-zero [] = refl
+at-zero (x ∷ σ) = refl
+
+at-suc : (σ : List ℕ) (i : ℕ) → at σ (suc i) ≡ at (tl σ) i
+at-suc [] zero = refl
+at-suc [] (suc i) = refl
+at-suc (x ∷ σ) i = refl
+
+-- A monomial with exponent at least 2 at i is (atom i)² times the lowered one.
+pub mev-low : (σ e : List ℕ) (i : ℕ) → 2 ≤ mget e i → mev σ e ≡ at σ i * at σ i * mev σ (mlow e i)
+mev-low σ [] i h = absurd (omega only (h))
+mev-low σ (k ∷ e) zero h =
+    let x = hd σ in
+    let ek : k ≡ suc (suc (k - 2)) = omega only (h) in
+    let pw : x ^ k ≡ x * x * x ^ (k - 2) =
+        ap (λ j. x ^ j) ek ∙ pow-suc x (suc (k - 2)) ∙ ap (λ u. u * x) (pow-suc x (k - 2)) ∙ omega in
+    let M = mev (tl σ) e in
+    let re : x * x * x ^ (k - 2) * M ≡ x * x * (x ^ (k - 2) * M) = omega in
+    ap (λ u. u * M) pw ∙ re ∙ ap (λ u. u * u * (x ^ (k - 2) * M)) (sym (at-zero σ))
+mev-low σ (k ∷ e) (suc i) h =
+    ap (λ u. hd σ ^ k * u) (mev-low (tl σ) e i h) ∙ ap (λ u. hd σ ^ k * (u * u * mev (tl σ) (mlow e i))) (sym (at-suc σ i)) ∙ omega
+
+-- Trailing zero exponents left out, so that lowered monomials compare equal with the others.
+abbrev pub is_nil : List ℕ → Bool
+is_nil [] = true
+is_nil (k ∷ e) = false
+
+abbrev pub trim : List ℕ → List ℕ
+trim [] = []
+trim (k ∷ e) = cond (eqb k 0 && is_nil (trim e)) [] (k ∷ trim e)
+
+nil-of : (l : List ℕ) → is_nil l ≡ true → l ≡ []
+nil-of [] h = refl
+nil-of (x ∷ l) h = absurd (cc h)
+
+pub mev-trim : (σ e : List ℕ) → mev σ (trim e) ≡ mev σ e
+mev-trim σ [] = refl
+mev-trim σ (k ∷ e) = go (mev-trim (tl σ) e) (eqb k 0 && is_nil (trim e)) refl
+  where
+    go : mev (tl σ) (trim e) ≡ mev (tl σ) e → (z : Bool) → (eqb k 0 && is_nil (trim e)) ≡ z
+        → mev σ (cond z [] (k ∷ trim e)) ≡ mev σ (k ∷ e)
+    go ih true h =
+        let k0 : k ≡ 0 = grind only (h) in
+        let tn : trim e ≡ [] = nil-of (trim e) (grind only (h)) in
+        let one : mev (tl σ) e ≡ 1 = sym ih ∙ ap (mev (tl σ)) tn in
+        sym (ap (λ j. hd σ ^ j * mev (tl σ) e) k0 ∙ ap (λ u. hd σ ^ 0 * u) one ∙ omega only (pow-zero (hd σ)))
+    go ih false h = ap (λ u. hd σ ^ k * u) ih
+
+-- ---- Splitting a polynomial at atom i: the terms with exponent below 2, and the others lowered.
+
+abbrev pub Poly : Type 0
+Poly = List (ℕ × List ℕ)
+
+abbrev pub split2 : ℕ → Poly → Poly × Poly
+split2 i [] = ([], [])
+split2 i (t ∷ P) =
+    let s = split2 i P in
+    cond (leb 2 (mget t.1 i)) (s.0, (t.0, trim (mlow t.1 i)) ∷ s.1) (t ∷ s.0, s.1)
+
+pub pev-split : (σ : List ℕ) (i : ℕ) (P : Poly) → pev σ P ≡ pev σ (split2 i P).0 + at σ i * at σ i * pev σ (split2 i P).1
+pev-split σ i [] = omega
+pev-split σ i (t ∷ P) = go (pev-split σ i P) (leb 2 (mget t.1 i)) refl
+  where
+    go : pev σ P ≡ pev σ (split2 i P).0 + at σ i * at σ i * pev σ (split2 i P).1 → (z : Bool) → leb 2 (mget t.1 i) ≡ z
+        → pev σ (t ∷ P) ≡ pev σ (cond {A = Poly × Poly} z ((split2 i P).0, (t.0, trim (mlow t.1 i)) ∷ (split2 i P).1) (t ∷ (split2 i P).0, (split2 i P).1)).0
+            + at σ i * at σ i * pev σ (cond {A = Poly × Poly} z ((split2 i P).0, (t.0, trim (mlow t.1 i)) ∷ (split2 i P).1) (t ∷ (split2 i P).0, (split2 i P).1)).1
+    go ih true e =
+        let h : 2 ≤ mget t.1 i = grind only (e) in
+        let y = at σ i in
+        let lo = pev σ (split2 i P).0 in
+        let hi = pev σ (split2 i P).1 in
+        let m = mev σ (trim (mlow t.1 i)) in
+        let mt : t.0 * mev σ t.1 ≡ t.0 * (y * y * m) =
+            ap (λ u. t.0 * u) (mev-low σ t.1 i h ∙ ap (λ u. y * y * u) (sym (mev-trim σ (mlow t.1 i)))) in
+        ap (λ u. u + pev σ P) mt ∙ ap (λ u. t.0 * (y * y * m) + u) ih ∙ omega
+    go ih false e =
+        ap (λ u. t.0 * mev σ t.1 + u) ih ∙ omega
+
+-- ---- One reduction: y² → x³ + a x + b, y the atom iy and x the atom ix.
+
+abbrev pub unit3 : ℕ → List ℕ
+unit3 zero = 3 ∷ []
+unit3 (suc i) = 0 ∷ unit3 i
+
+mev-unit3 : (σ : List ℕ) (i : ℕ) → mev σ (unit3 i) ≡ at σ i * at σ i * at σ i
+mev-unit3 [] zero = refl
+mev-unit3 (x ∷ σ) zero = rw (pow-suc, pow-suc, pow-suc, pow-zero) omega
+mev-unit3 [] (suc i) = omega only (mev-unit3 [] i)
+mev-unit3 (x ∷ σ) (suc i) = rw (pow-zero) (omega only (mev-unit3 σ i))
+
+abbrev pub cubic_poly : ℕ → ℕ → ℕ → Poly
+cubic_poly a b j = (1, unit3 j) ∷ (a, unit j) ∷ (b, []) ∷ []
+
+pev-cubic : (σ : List ℕ) (a b j : ℕ) → pev σ (cubic_poly a b j) ≡ at σ j * at σ j * at σ j + a * at σ j + b
+pev-cubic σ a b j = rw (mev-unit3 σ j, mev-unit σ j) (omega)
+
+abbrev pub red1 : ℕ → ℕ → ℕ × ℕ → Poly → Poly
+red1 a b r P =
+    let s = split2 r.0 P in
+    padd s.0 (pmul (cubic_poly a b r.1) s.1)
+
+-- The equation of a rule at σ, modulo m.
+abbrev pub Eqn : ℕ → ℕ → ℕ → List ℕ → ℕ × ℕ → Type 0
+Eqn m a b σ r = (at σ r.0 * at σ r.0) % m ≡ (at σ r.1 * at σ r.1 * at σ r.1 + a * at σ r.1 + b) % m
+
+pub red1-sound : (m a b : ℕ) (σ : List ℕ) (r : ℕ × ℕ) (P : Poly) → Eqn m a b σ r → pev σ (red1 a b r P) % m ≡ pev σ P % m
+red1-sound m a b σ r P h =
+    let s = split2 r.0 P in
+    let C = cubic_poly a b r.1 in
+    let y = at σ r.0 in
+    let x = at σ r.1 in
+    let e1 : pev σ (red1 a b r P) ≡ pev σ s.0 + (x * x * x + a * x + b) * pev σ s.1 =
+        padd-sound σ (length s.0 + length (pmul C s.1)) s.0 (pmul C s.1)
+          ∙ ap (λ u. pev σ s.0 + u) (pmul-sound σ C s.1 ∙ ap (λ u. u * pev σ s.1) (pev-cubic σ a b r.1)) in
+    let e2 : (pev σ s.0 + (x * x * x + a * x + b) * pev σ s.1) % m ≡ (pev σ s.0 + y * y * pev σ s.1) % m =
+        add-mod (pev σ s.0) ((x * x * x + a * x + b) * pev σ s.1) m
+          ∙ ap (λ u. (pev σ s.0 % m + u) % m) (mul-mod (x * x * x + a * x + b) (pev σ s.1) m
+              ∙ ap (λ v. v * (pev σ s.1 % m) % m) (sym h) ∙ sym (mul-mod (y * y) (pev σ s.1) m))
+          ∙ sym (add-mod (pev σ s.0) (y * y * pev σ s.1) m) in
+    ap (λ u. u % m) e1 ∙ e2 ∙ ap (λ u. u % m) (sym (pev-split σ r.0 P))
+
+-- Every rule once, and that n times.
+abbrev pub red_all : ℕ → ℕ → List (ℕ × ℕ) → Poly → Poly
+red_all a b [] P = P
+red_all a b (r ∷ rs) P = red_all a b rs (red1 a b r P)
+
+abbrev pub Eqns : ℕ → ℕ → ℕ → List ℕ → List (ℕ × ℕ) → Type 0
+Eqns m a b σ [] = Unit
+Eqns m a b σ (r ∷ rs) = Eqn m a b σ r × Eqns m a b σ rs
+
+red_all-sound : (m a b : ℕ) (σ : List ℕ) (rs : List (ℕ × ℕ)) (P : Poly) → Eqns m a b σ rs → pev σ (red_all a b rs P) % m ≡ pev σ P % m
+red_all-sound m a b σ [] P h = refl
+red_all-sound m a b σ (r ∷ rs) P h = red_all-sound m a b σ rs (red1 a b r P) h.1 ∙ red1-sound m a b σ r P h.0
+
+abbrev pub reds : ℕ → ℕ → ℕ → List (ℕ × ℕ) → Poly → Poly
+reds a b zero rs P = P
+reds a b (suc n) rs P = reds a b n rs (red_all a b rs P)
+
+reds-sound : (m a b n : ℕ) (σ : List ℕ) (rs : List (ℕ × ℕ)) (P : Poly) → Eqns m a b σ rs → pev σ (reds a b n rs P) % m ≡ pev σ P % m
+reds-sound m a b zero σ rs P h = refl
+reds-sound m a b (suc n) σ rs P h = reds-sound m a b n σ rs (red_all a b rs P) h ∙ red_all-sound m a b σ rs P h
+
+-- ---- The identities.
+
+abbrev pub ring_red_ok : ℕ → ℕ → ℕ → ℕ → List (ℕ × ℕ) → Ex → Ex → Bool
+ring_red_ok m a b n rs l r =
+    okc m l && okc m r && peq (pmod m (reds a b n rs (norm m l))) (pmod m (reds a b n rs (norm m r)))
+
+-- s ≡ t modulo m, given the rules' equations at what `reify atom` finds:
+-- `ring-red m h a b n rules (reify atom) equations refl`.
+pub ring-red : (m : ℕ) → 0 < m → (a b n : ℕ) (rs : List (ℕ × ℕ)) → {s t : ℕ} (q : Read m s t) → Eqns m a b q.0 rs
+    → ring_red_ok m a b n rs q.1 q.2 ≡ true → s % m ≡ t % m
+ring-red m h0 a b n rs (σ, l, r, e, f) hs h =
+    let h12 = and-true (okc m l && okc m r) (peq (pmod m (reds a b n rs (norm m l))) (pmod m (reds a b n rs (norm m r)))) h in
+    let h1 = and-true (okc m l) (okc m r) h12.0 in
+    let Pl = reds a b n rs (norm m l) in
+    let Pr = reds a b n rs (norm m r) in
+    ap (λ u. u % m) (sym e) ∙ sym (norm-sound m σ l h0 h1.0) ∙ sym (reds-sound m a b n σ rs (norm m l) hs)
+      ∙ sym (pmod-sound σ m Pl) ∙ ap (λ u. u % m) (peq-sound σ _ _ h12.1) ∙ pmod-sound σ m Pr
+      ∙ reds-sound m a b n σ rs (norm m r) hs ∙ norm-sound m σ r h0 h1.1 ∙ ap (λ u. u % m) f
+
+-- Example: on y² = x³ + 2x + 3 modulo 7, y⁴ ≡ (x³ + 2x + 3)².
+ex1 : (x y : ℕ) → (y * y) % 7 ≡ (x * x * x + 2 * x + 3) % 7 → (y * y * y * y) % 7 ≡ ((x * x * x + 2 * x + 3) * (x * x * x + 2 * x + 3)) % 7
+ex1 x y h = ring-red 7 (omega) 2 3 2 ((0, 1) ∷ []) (reify atom) (h, tt) refl

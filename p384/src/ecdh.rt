@@ -120,7 +120,8 @@ pub fn to_affine(x: &mut fe, y: &mut fe, r: &point) -> bool
 /// `secret` is d, 48 octets, big-endian. Returns false, and writes 97 zeros, if d is 0 or not
 /// below n; dG is then not computed. dG is never the point at infinity for d in [1, n − 1],
 /// since G has prime order n; if it were, this would also return false. The `keyed` clause
-/// says so given `GroupLaws` (p384spec/lemmas/Order.antt), whose associativity is not proved.
+/// says so given `GroupLaws` (p384spec/lemmas/Order.antt), and `succeeds` with it proved
+/// (p384/lemmas/Assoc.antt): for every d in [1, n − 1] the result is true.
 pub fn public_key(secret: &[u8; 48], public: &mut [u8; 97]) -> bool
     ensures {
         elim (specs.public_key_rcb secret.now) [
@@ -141,6 +142,7 @@ pub fn public_key(secret: &[u8; 48], public: &mut [u8; 97]) -> bool
         ]
     }
     ensures keyed { GroupLaws → twin.valid_scalar (twin.os2i secret.now) ≡ true → result ≡ true }
+    ensures succeeds { twin.valid_scalar (twin.os2i secret.now) ≡ true → result ≡ true }
 {
     let mut k: fe = [0u64; 6];
     field::from_bytes(&mut k, secret.split_at(0usize).1);

@@ -6,16 +6,20 @@
 -- (coefficient, exponents), the exponents in lexicographic order, sums by merging and products
 -- term by term; only soundness is proved, so a normal form that is not canonical can only make a
 -- check fail, never pass a false identity. Taken from rattle-ed448's ed448spec/lemmas/Ring.antt
--- (the same author's, MIT), with the module paths changed.
+-- (the same author's, MIT), with the module paths changed and one constructor added here, `csub`,
+-- for x + m − c with c a number: a part of a chain that the kernel computes to a number when an
+-- input is a constant.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from native.Bool use eqb, leb, ltb
 from native.List use length
 from native.Nat use
-    add-mod, add-mod_right, add-mul-mod_self_left, div-add-mod, mod-lt, mod-mod, mod-mul-mod, mul-mod, mul-mod-mod, pow-add,
+    add-mod, add-mod_right, add-mul-mod_self_left, div-add-mod, mod-eq_of_lt, mod-lt, mod-mod, mod-mul-mod, mod_self, mul-mod,
+    mul-mod-mod, pow-add,
     pow-suc, pow-zero
 from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 from Rattle.p384spec.specs.Lemmas.Pocklington use and-true
 
@@ -27,6 +31,7 @@ pub data Ex : Type 0 where
   rem : Ex → Ex
   sub : Ex → Ex → Ex
   nsub : ℕ → Ex → Ex
+  csub : Ex → ℕ → Ex
 
 abbrev pub at : List ℕ → ℕ → ℕ
 at [] i = 0
@@ -42,6 +47,7 @@ ev m σ (times a b) = ev m σ a * ev m σ b
 ev m σ (rem a) = ev m σ a % m
 ev m σ (sub a b) = ev m σ a + m - ev m σ b % m
 ev m σ (nsub c b) = c - ev m σ b % m
+ev m σ (csub a c) = ev m σ a + m - c
 
 -- ---- Monomials: exponents of the atoms in order.
 
@@ -195,6 +201,7 @@ norm m (times a b) = pmul (norm m a) (norm m b)
 norm m (rem a) = norm m a
 norm m (sub a b) = padd (norm m a) (pscale (m - 1) [] (norm m b))
 norm m (nsub c b) = padd (cons_nz c [] []) (pscale (m - 1) [] (norm m b))
+norm m (csub a c) = padd (norm m a) (cons_nz ((m - 1) * c) [] [])
 
 -- Each nsub subtracts from at least m: `1 + p − y % p`, whose sum the kernel has computed.
 abbrev pub okc : ℕ → Ex → Bool
@@ -205,6 +212,7 @@ okc m (times a b) = okc m a && okc m b
 okc m (rem a) = okc m a
 okc m (sub a b) = okc m a && okc m b
 okc m (nsub c b) = leb m c && okc m b
+okc m (csub a c) = leb c m && okc m a
 
 -- x + m − (y mod m) is x + (m − 1) y, modulo m.
 pub sub-lemma : (m A B : ℕ) → 0 < m → (A + m - B % m) % m ≡ (A + (m - 1) * B) % m
@@ -221,6 +229,23 @@ sub-lemma (suc k) A B h =
     let e3 : A + k * B + m ≡ A + m - r + m * K = omega only (e2, rl) in
     sym (add-mul-mod_self_left (A + m - r) m K) ∙ ap (λ t. t % m) (sym e3) ∙ add-mod_right (A + k * B) m
       ∙ ap (λ j. (A + j * B) % m) (sym em)
+
+-- x + m − c, for a number c ≤ m that the kernel has computed (a difference whose second part
+-- is a constant, `x + p − b`), is x − c modulo m.
+pub csub-lemma : (m A c : ℕ) → c ≤ m → (A + m - c % m) % m ≡ (A + m - c) % m
+csub-lemma m A c h = go (eqb c m) refl
+  where
+    go : (z : Bool) → eqb c m ≡ z → (A + m - c % m) % m ≡ (A + m - c) % m
+    go true e =
+        let cm : c ≡ m = grind only (e) in
+        let z : c % m ≡ 0 = ap (λ u. u % m) cm ∙ mod_self m in
+        let e1 : A + m - c % m ≡ A + m = ap (λ u. A + m - u) z ∙ omega in
+        let e2 : A + m - c ≡ A = omega only (cm) in
+        ap (λ u. u % m) e1 ∙ add-mod_right A m ∙ ap (λ u. u % m) (sym e2)
+    go false e =
+        let ne : c ≢ m = λ q. grind only (e, q) in
+        let lt : c < m = omega only (h, ne) in
+        ap (λ u. (A + m - u) % m) (mod-eq_of_lt lt)
 
 -- Remainders may be taken of the parts of a sum a + c b.
 pub cong-lin : (m A A' B B' c : ℕ) → A' % m ≡ A % m → B' % m ≡ B % m → (A' + c * B') % m ≡ (A + c * B) % m
@@ -271,6 +296,16 @@ norm-sound m σ (nsub c b) h k =
     let e3 : c - B % m ≡ (c - m) + m - B % m = omega only (mc) in
     ap (λ u. u % m) s1 ∙ e1 ∙ ap (λ u. u % m) e2 ∙ add-mod_right ((c - m) + (m - 1) * B) m
       ∙ sym (sub-lemma m (c - m) B h) ∙ ap (λ u. u % m) (sym e3)
+norm-sound m σ (csub a c) h k =
+    let kk = and-true (leb c m) (okc m a) k in
+    let cm : c ≤ m = grind only (kk.0) in
+    let Pa = norm m a in
+    let A = ev m σ a in
+    let s1 : pev σ (padd Pa (cons_nz ((m - 1) * c) [] [])) ≡ pev σ Pa + (m - 1) * c =
+        padd-sound σ (length Pa + length (cons_nz ((m - 1) * c) [] [])) Pa (cons_nz ((m - 1) * c) [] [])
+          ∙ ap (λ u. pev σ Pa + u) (pev-cons_nz σ ((m - 1) * c) [] []) ∙ omega in
+    let e1 : (pev σ Pa + (m - 1) * c) % m ≡ (A + (m - 1) * c) % m = cong-lin m A (pev σ Pa) c c (m - 1) (norm-sound m σ a h kk.1) refl in
+    ap (λ u. u % m) s1 ∙ e1 ∙ sym (sub-lemma m A c h) ∙ csub-lemma m A c cm
 
 -- Coefficients modulo m, the zeros left out.
 abbrev pub pmod : ℕ → List (ℕ × List ℕ) → List (ℕ × List ℕ)
@@ -340,3 +375,6 @@ ex4 x y = ring 7 (omega) (reify atom) refl
 
 ex5 : (x y : ℕ) → (1 + 7 - y * y % 7) % 7 ≡ (1 + 6 * y * y) % 7
 ex5 x y = ring 7 (omega) (reify atom) refl
+
+ex6 : (x : ℕ) → (x + 7 - 3 % 7) % 7 ≡ (x + 4) % 7
+ex6 x = ring 7 (omega) (reify atom) refl

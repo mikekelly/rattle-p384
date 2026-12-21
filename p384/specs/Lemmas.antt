@@ -4,3 +4,5 @@ pub mod SignTwin
 pub mod RcbIds
 pub mod Laws
 pub mod Affine
+pub mod AssocIds
+pub mod Assoc
