@@ -1,0 +1,199 @@
+-- Arithmetic modulo p for the curve's laws, and the formulas that the identities of
+-- CurveIds.antt are about. A polynomial identity modulo p is checked by Ring.antt's normaliser;
+-- one that holds only given others (a point's curve equation, x·x⁻¹ = 1) is written G ≡ Σ cᵢ Kᵢ
+-- with each Kᵢ known to be 0 modulo p (`ideal`), the cofactors cᵢ found by
+-- tools/curve_identities.py. A negative coefficient is written as p minus its absolute value.
+-- A term that holds the twin's finv is kept out of the normaliser's sight (it would compute
+-- x^(p − 2) symbolically): the lemmas take the inverse as a variable i with its equation.
+-- The helpers `lin`, `Zeros`, `ideal`, `zero-of-eq`, `eq-of-zero`, `zero-mul` and `nz-mul`
+-- follow rattle-ed448's ed448spec/lemmas/Edwards.antt.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bool use eqb
+from native.Nat use mod-eq_of_lt, mod-lt
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.p384spec.specs.P384 use a, b, fadd, fdiv, finv, fmul, fsub, on_curve, p
+from Rattle.p384spec.specs.Lemmas.Ring use atom, ring
+from Rattle.p384spec.specs.Lemmas.Fermat use finv-inv, mul-zero-p
+
+pub p-pos : 0 < p
+p-pos = omega
+
+-- x mod p is x, for x below p.
+pub below : (x : ℕ) → x < p → x % p ≡ x
+below x h = mod-eq_of_lt h
+
+pub mod-below : (x : ℕ) → x % p < p
+mod-below x = mod-lt x p-pos
+
+-- ---- Combinations of quantities known to be 0 modulo p.
+
+abbrev pub lin : List ℕ → List ℕ → ℕ
+lin [] ks = 0
+lin (c ∷ cs) [] = 0
+lin (c ∷ cs) (k ∷ ks) = c * k + lin cs ks
+
+abbrev pub Zeros : List ℕ → Type 0
+Zeros [] = Unit
+Zeros (k ∷ ks) = (k % p ≡ 0) × Zeros ks
+
+pub lin-zero : (cs ks : List ℕ) → Zeros ks → lin cs ks % p ≡ 0
+lin-zero [] ks z = refl
+lin-zero (c ∷ cs) [] z = refl
+lin-zero (c ∷ cs) (k ∷ ks) z =
+    let e : (c * k + lin cs ks) % p ≡ (c * (k % p) + lin cs ks % p) % p = ring p p-pos (reify atom) refl in
+    e ∙ ap (λ u. (c * u + lin cs ks % p) % p) z.0 ∙ ap (λ v. (c * 0 + v) % p) (lin-zero cs ks z.1) ∙ omega
+
+-- G is 0 modulo p if it is a combination of such quantities:
+-- `ideal G cs ks zs (ring p p-pos (reify atom) refl)`.
+pub ideal : (G : ℕ) (cs ks : List ℕ) → Zeros ks → G % p ≡ lin cs ks % p → G % p ≡ 0
+ideal G cs ks z h = h ∙ lin-zero cs ks z
+
+pub zero-of-eq : (u v : ℕ) → u % p ≡ v % p → (u + (p - 1) * v) % p ≡ 0
+zero-of-eq u v h =
+    let e1 : (u + (p - 1) * v) % p ≡ (u % p + (p - 1) * v) % p = ring p p-pos (reify atom) refl in
+    let e2 : (v % p + (p - 1) * v) % p ≡ 0 % p = ring p p-pos {t = 0} (reify atom) refl in
+    e1 ∙ ap (λ w. (w + (p - 1) * v) % p) h ∙ e2
+
+pub eq-of-zero : (u v : ℕ) → (u + (p - 1) * v) % p ≡ 0 → u % p ≡ v % p
+eq-of-zero u v h =
+    let e1 : u % p ≡ ((u + (p - 1) * v) % p + v) % p = ring p p-pos (reify atom) refl in
+    let e2 : (0 + v) % p ≡ v % p = ring p p-pos (reify atom) refl in
+    e1 ∙ ap (λ w. (w + v) % p) h ∙ e2
+
+pub zero-mul : (c u : ℕ) → u % p ≡ 0 → (c * u) % p ≡ 0
+zero-mul c u h =
+    let e : (c * u) % p ≡ (c * (u % p)) % p = ring p p-pos (reify atom) refl in
+    e ∙ ap (λ w. (c * w) % p) h ∙ omega
+
+-- A product of two numbers that are not 0 modulo p is not 0 modulo p.
+pub nz-mul : (u v : ℕ) → u % p ≢ 0 → v % p ≢ 0 → (u * v) % p ≢ 0
+nz-mul u v hu hv z = elim (mul-zero-p u v z) [ inl x ↦ hu x | inr y ↦ hv y ]
+
+-- Equal remainders of a product with a factor not 0 modulo p: the factor cancels.
+pub cancel : (c u v : ℕ) → c % p ≢ 0 → (c * u) % p ≡ (c * v) % p → u % p ≡ v % p
+cancel c u v hc h =
+    let z : (c * (u + (p - 1) * v)) % p ≡ 0 =
+        let e : (c * (u + (p - 1) * v)) % p ≡ (c * u + (p - 1) * (c * v)) % p = ring p p-pos (reify atom) refl in
+        e ∙ zero-of-eq (c * u) (c * v) h in
+    elim (mul-zero-p c (u + (p - 1) * v) z) [
+      inl x ↦ absurd (hc x)
+    | inr y ↦ eq-of-zero u v y
+    ]
+
+-- ---- The curve.
+
+-- Its equation as a quantity that is 0 modulo p at a point of the curve: y² − (x³ + a x + b).
+abbrev pub Cv : ℕ → ℕ → ℕ
+Cv x y = y * y + (p - 1) * (x * x * x + a * x + b)
+
+-- The right side of the equation, x³ + a x + b: its roots are the x of points with y = 0.
+abbrev pub cubic : ℕ → ℕ
+cubic x = x * x * x + a * x + b
+
+pub curve-zero : (x y : ℕ) → on_curve x y ≡ true → Cv x y % p ≡ 0
+curve-zero x y h =
+    let e : fmul y y ≡ fadd (fadd (fmul (fmul x x) x) (fmul a x)) b = grind only (h) in
+    let e1 : (y * y) % p ≡ fmul y y % p = ring p p-pos (reify atom) refl in
+    let e2 : fadd (fadd (fmul (fmul x x) x) (fmul a x)) b % p ≡ (x * x * x + a * x + b) % p = ring p p-pos (reify atom) refl in
+    zero-of-eq (y * y) (x * x * x + a * x + b) (e1 ∙ ap (λ u. u % p) e ∙ e2)
+
+pub on-curve-of : (x y : ℕ) → Cv x y % p ≡ 0 → on_curve x y ≡ true
+on-curve-of x y h =
+    let e : (y * y) % p ≡ (x * x * x + a * x + b) % p = eq-of-zero (y * y) (x * x * x + a * x + b) h in
+    let e1 : fmul y y % p ≡ (y * y) % p = ring p p-pos (reify atom) refl in
+    let e2 : (x * x * x + a * x + b) % p ≡ fadd (fadd (fmul (fmul x x) x) (fmul a x)) b % p = ring p p-pos (reify atom) refl in
+    let r1 : fmul y y % p ≡ fmul y y = below (fmul y y) (mod-below (y * y)) in
+    let r2 : fadd (fadd (fmul (fmul x x) x) (fmul a x)) b % p ≡ fadd (fadd (fmul (fmul x x) x) (fmul a x)) b =
+        below _ (mod-below (fadd (fmul (fmul x x) x) (fmul a x) + b)) in
+    let same : fmul y y ≡ fadd (fadd (fmul (fmul x x) x) (fmul a x)) b = sym r1 ∙ e1 ∙ e ∙ e2 ∙ r2 in
+    grind only (same)
+
+-- ---- Division.
+
+div-core : (X Z x i : ℕ) → (Z * i) % p ≡ 1 → X % p ≡ (x * Z) % p → (X * i) % p ≡ x % p
+div-core X Z x i hi h =
+    let e1 : (X * i) % p ≡ ((X % p) * i) % p = ring p p-pos (reify atom) refl in
+    let e2 : ((x * Z) % p * i) % p ≡ (x * ((Z * i) % p)) % p = ring p p-pos (reify atom) refl in
+    let e3 : (x * 1) % p ≡ x % p = ring p p-pos (reify atom) refl in
+    e1 ∙ ap (λ u. (u * i) % p) h ∙ e2 ∙ ap (λ u. (x * u) % p) hi ∙ e3
+
+-- fdiv X Z is x when X ≡ x Z modulo p, Z is not 0 modulo p and x is below p.
+pub div-of : (X Z x : ℕ) → Z % p ≢ 0 → x < p → X % p ≡ (x * Z) % p → fdiv X Z ≡ x
+div-of X Z x hz hx h = div-core X Z x (finv Z) (finv-inv Z hz) h ∙ below x hx
+
+-- And conversely: X ≡ (X / Z) Z.
+mul-core : (X Z i : ℕ) → (Z * i) % p ≡ 1 → X % p ≡ ((X * i) % p * Z) % p
+mul-core X Z i hi =
+    let e1 : ((X * i) % p * Z) % p ≡ (X * ((Z * i) % p)) % p = ring p p-pos (reify atom) refl in
+    let e2 : (X * 1) % p ≡ X % p = ring p p-pos (reify atom) refl in
+    sym (e1 ∙ ap (λ u. (X * u) % p) hi ∙ e2)
+
+pub mul-of-div : (X Z : ℕ) → Z % p ≢ 0 → X % p ≡ (fdiv X Z * Z) % p
+mul-of-div X Z hz = mul-core X Z (finv Z) (finv-inv Z hz)
+
+-- ---- The twin's chord and tangent (P384.antt), with the inverse a variable i and every input
+-- read modulo p, as the normaliser reads them. For inputs below p and i the twin's finv, they
+-- are the twin's (Curve.antt).
+
+-- The chord's slope (y2 − y1)/(x2 − x1), its sum's x and y.
+abbrev pub cl : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+cl x1 y1 x2 y2 i = fmul (fsub (y2 % p) (y1 % p)) i
+
+abbrev pub cx : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+cx x1 y1 x2 y2 i = fsub (fsub (fmul (cl x1 y1 x2 y2 i) (cl x1 y1 x2 y2 i)) (x1 % p)) (x2 % p)
+
+abbrev pub cy : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+cy x1 y1 x2 y2 i = fsub (fmul (cl x1 y1 x2 y2 i) (fsub (x1 % p) (cx x1 y1 x2 y2 i))) (y1 % p)
+
+-- The chord's denominator, x2 − x1.
+abbrev pub cw : ℕ → ℕ → ℕ
+cw x1 x2 = fsub (x2 % p) (x1 % p)
+
+-- The tangent's slope (3 x1² + a)/(2 y1), and the double's x and y.
+abbrev pub tl : ℕ → ℕ → ℕ → ℕ
+tl x1 y1 i = fmul (fadd (fmul 3 (fmul (x1 % p) (x1 % p))) a) i
+
+abbrev pub tx : ℕ → ℕ → ℕ → ℕ
+tx x1 y1 i = fsub (fmul (tl x1 y1 i) (tl x1 y1 i)) (fmul 2 (x1 % p))
+
+abbrev pub ty : ℕ → ℕ → ℕ → ℕ
+ty x1 y1 i = fsub (fmul (tl x1 y1 i) (fsub (x1 % p) (tx x1 y1 i))) (y1 % p)
+
+-- The tangent's denominator, 2 y1.
+abbrev pub tw : ℕ → ℕ
+tw y1 = fmul 2 (y1 % p)
+
+-- −y in GF(p).
+abbrev pub neg : ℕ → ℕ
+neg y = fsub 0 (y % p)
+
+-- ---- Polynomials of degree below 3 modulo the cubic, for the proof that it has no root.
+
+-- (q0, q1, q2) stands for q0 + q1 c + q2 c².
+abbrev pub qev : ℕ × ℕ × ℕ → ℕ → ℕ
+qev q c = q.0 + q.1 * c + q.2 * (c * c)
+
+-- The product modulo x³ + a x + b, where x³ ≡ 3x − b and x⁴ ≡ 3x² − b x (a = −3).
+abbrev pub qmul : ℕ × ℕ × ℕ → ℕ × ℕ × ℕ → ℕ × ℕ × ℕ
+qmul A B =
+    ((A.0 * B.0 + (p - b) * (A.1 * B.2 + A.2 * B.1)) % p,
+     (A.0 * B.1 + A.1 * B.0 + 3 * (A.1 * B.2 + A.2 * B.1) + (p - b) * (A.2 * B.2)) % p,
+     (A.0 * B.2 + A.1 * B.1 + A.2 * B.0 + 3 * (A.2 * B.2)) % p)
+
+abbrev pub qone : ℕ × ℕ × ℕ
+qone = (1, 0, 0)
+
+-- A^e modulo the cubic, by squaring and multiplying, as the twin's pow_mod_ does.
+abbrev pub qpow_ : ℕ → ℕ × ℕ × ℕ → ℕ → ℕ × ℕ × ℕ
+qpow_ zero A e = qone
+qpow_ (suc k) A e =
+    cond (eqb e 0) qone
+      (cond (eqb (e % 2) 0) (qpow_ k (qmul A A) (e / 2)) (qmul A (qpow_ k (qmul A A) (e / 2))))
+
+-- x^p modulo the cubic.
+abbrev pub xp : ℕ × ℕ × ℕ
+xp = qpow_ p (0, 1, 0) p

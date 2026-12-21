@@ -1,0 +1,176 @@
+-- The twin's affine group law on P-384 (P384.antt): x³ + a x + b has no root modulo p, so no
+-- point of the curve has y = 0 (the curve has no point of order 2); the chord and the tangent
+-- give points of the curve, so the sum of two points of the curve is one (`closed`, the first
+-- field of GroupLaws in Window.antt). The polynomial identities are CurveIds.antt's; this file
+-- puts them together with Fermat's little theorem for p (Fermat.antt).
+--
+-- No root: if c were a root of f = x³ + a x + b, then c^p ≡ c (Fermat), and c^p ≡ xp(c), where
+-- xp is x^p reduced modulo f, which the kernel computes by squaring and multiplying (`qpow_`,
+-- Modp.antt); but 1 is a combination of f and xp − x (`xp-coprime`), so 1 ≡ 0.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from native.Bool use eqb
+from native.Nat use mul-mod-mod, one-mul, pow-add, pow-suc, pow-zero
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from RattleGenerated.Prelude use ⊤
+from Rattle.p384spec.specs.P384 use Point, a, add, affine, chord, fadd, finv, fmul, fsub, infinity, on_curve, p, tangent
+from Rattle.p384spec.specs.Lemmas.Window use on_curve_point
+from Rattle.p384spec.specs.Lemmas.Pow use pow-mod, pow-mul, sq
+from Rattle.p384spec.specs.Lemmas.Primes use fermat
+from Rattle.p384spec.specs.Lemmas.Primality use p-prime
+from Rattle.p384spec.specs.Lemmas.Fermat use finv-inv
+from Rattle.p384spec.specs.Lemmas.Modp use
+    Cv, below, cubic, curve-zero, cw, cx, cy, eq-of-zero, mod-below, neg, on-curve-of, qev, qmul, qone, qpow_, tw, tx, ty,
+    xp, zero-of-eq
+from Rattle.p384spec.specs.Lemmas.CurveIds use chord-closed, cubic-of-y0, neg-on, qmul-root, tangent-closed, xp-coprime
+
+-- ---- x³ + a x + b has no root modulo p.
+
+qmul-at : (c : ℕ) → cubic c % p ≡ 0 → (A B : ℕ × ℕ × ℕ) → qev (qmul A B) c % p ≡ (qev A c * qev B c) % p
+qmul-at c h A B = eq-of-zero _ _ (qmul-root c A.0 A.1 A.2 B.0 B.1 B.2 h)
+
+-- (qmul A A) at c, to the power b/2, is A at c to the power 2 (b/2).
+qsquares : (c : ℕ) → cubic c % p ≡ 0 → (A : ℕ × ℕ × ℕ) (b : ℕ)
+    → qev (qmul A A) c ^ (b / 2) % p ≡ qev A c ^ (2 * (b / 2)) % p
+qsquares c h A b =
+    sym (pow-mod (qev (qmul A A) c) (b / 2) p) ∙ ap (λ s. s ^ (b / 2) % p) (qmul-at c h A A)
+      ∙ pow-mod (qev A c * qev A c) (b / 2) p ∙ ap (λ s. s ^ (b / 2) % p) (sq (qev A c))
+      ∙ ap (λ z. z % p) (pow-mul (qev A c) 2 (b / 2))
+
+qpow-step : (c : ℕ) → cubic c % p ≡ 0 → (k : ℕ) (A : ℕ × ℕ × ℕ) (b : ℕ)
+    → qev (qpow_ k (qmul A A) (b / 2)) c % p ≡ qev (qmul A A) c ^ (b / 2) % p
+    → qev (qpow_ (suc k) A b) c % p ≡ qev A c ^ b % p
+qpow-step c h k A b ih = by_zero (eqb b 0) refl
+  where
+    by_zero : (z : Bool) → eqb b 0 ≡ z → qev (qpow_ (suc k) A b) c % p ≡ qev A c ^ b % p
+    by_zero true e =
+        let b0 : b ≡ 0 = grind in
+        let one : qev qone c % p ≡ 1 % p = omega in
+        rw (e, b0, pow-zero) one
+    by_zero false e = by_parity (eqb (b % 2) 0) refl
+      where
+        by_parity : (z : Bool) → eqb (b % 2) 0 ≡ z → qev (qpow_ (suc k) A b) c % p ≡ qev A c ^ b % p
+        by_parity true o =
+            let even : 2 * (b / 2) ≡ b = grind in
+            rw (e, o) (ih ∙ qsquares c h A b ∙ ap (λ j. qev A c ^ j % p) even)
+        by_parity false o =
+            let odd : 1 + 2 * (b / 2) ≡ b = grind in
+            let j = 2 * (b / 2) in
+            let x = qev A c in
+            let Q = qpow_ k (qmul A A) (b / 2) in
+            let one : x ^ 1 ≡ x = pow-suc x 0 ∙ ap (λ u. u * x) (pow-zero x) ∙ one-mul x in
+            let up : x * x ^ j ≡ x ^ (1 + j) = sym (pow-add x 1 j ∙ ap (λ u. u * x ^ j) one) in
+            let step : qev (qmul A Q) c % p ≡ x ^ b % p =
+                qmul-at c h A Q ∙ sym (mul-mod-mod x (qev Q c) p) ∙ ap (λ u. x * u % p) (ih ∙ qsquares c h A b)
+                  ∙ mul-mod-mod x (x ^ j) p ∙ ap (λ u. u % p) up ∙ ap (λ i. x ^ i % p) odd in
+            rw (e, o) step
+
+pub qpow-root : (c : ℕ) → cubic c % p ≡ 0 → (k : ℕ) (A : ℕ × ℕ × ℕ) (b : ℕ) → b ≤ k
+    → qev (qpow_ k A b) c % p ≡ qev A c ^ b % p
+qpow-root c h zero A b le =
+    let b0 : b ≡ 0 = omega in
+    let one : qev qone c % p ≡ 1 % p = omega in
+    rw (b0, pow-zero) one
+qpow-root c h (suc k) A b le = qpow-step c h k A b (qpow-root c h k (qmul A A) (b / 2) (omega))
+
+-- At a root c, xp(c) ≡ c^p ≡ c.
+xp-root : (c : ℕ) → cubic c % p ≡ 0 → qev xp c % p ≡ c % p
+xp-root c h =
+    let at : qev (0, 1, 0) c ≡ c = omega in
+    qpow-root c h p (0, 1, 0) p (omega) ∙ ap (λ u. u ^ p % p) at ∙ fermat p p-prime c
+
+pub no-root : (c : ℕ) → cubic c % p ≢ 0
+no-root c h =
+    let z : 1 % p ≡ 0 = xp-coprime c h (zero-of-eq (qev xp c) c (xp-root c h)) in
+    absurd (omega only (z))
+
+-- So no point of the curve has y = 0 modulo p.
+pub y-nonzero : (x y : ℕ) → Cv x y % p ≡ 0 → y % p ≢ 0
+y-nonzero x y h z = no-root x (cubic-of-y0 x y h z)
+
+-- ---- The twin's chord and tangent are Modp.antt's, with the twin's inverse.
+
+chord-i : (x1 y1 x2 y2 i : ℕ) → x1 < p → y1 < p → x2 < p → y2 < p
+    → affine (fsub (fsub (fmul (fmul (fsub y2 y1) i) (fmul (fsub y2 y1) i)) x1) x2)
+        (fsub (fmul (fmul (fsub y2 y1) i) (fsub x1 (fsub (fsub (fmul (fmul (fsub y2 y1) i) (fmul (fsub y2 y1) i)) x1) x2))) y1)
+      ≡ affine (cx x1 y1 x2 y2 i) (cy x1 y1 x2 y2 i)
+chord-i x1 y1 x2 y2 i h1 h2 h3 h4 = rw (below x1 h1, below y1 h2, below x2 h3, below y2 h4) refl
+
+pub chord-is : (x1 y1 x2 y2 : ℕ) → x1 < p → y1 < p → x2 < p → y2 < p
+    → chord x1 y1 x2 y2 ≡ affine (cx x1 y1 x2 y2 (finv (fsub x2 x1))) (cy x1 y1 x2 y2 (finv (fsub x2 x1)))
+chord-is x1 y1 x2 y2 h1 h2 h3 h4 = chord-i x1 y1 x2 y2 (finv (fsub x2 x1)) h1 h2 h3 h4
+
+tangent-i : (x1 y1 i : ℕ) → x1 < p → y1 < p
+    → affine (fsub (fmul (fmul (fadd (fmul 3 (fmul x1 x1)) a) i) (fmul (fadd (fmul 3 (fmul x1 x1)) a) i)) (fmul 2 x1))
+        (fsub (fmul (fmul (fadd (fmul 3 (fmul x1 x1)) a) i)
+            (fsub x1 (fsub (fmul (fmul (fadd (fmul 3 (fmul x1 x1)) a) i) (fmul (fadd (fmul 3 (fmul x1 x1)) a) i)) (fmul 2 x1)))) y1)
+      ≡ affine (tx x1 y1 i) (ty x1 y1 i)
+tangent-i x1 y1 i h1 h2 = rw (below x1 h1, below y1 h2) refl
+
+pub tangent-is : (x1 y1 : ℕ) → x1 < p → y1 < p → tangent x1 y1 ≡ affine (tx x1 y1 (finv (fmul 2 y1))) (ty x1 y1 (finv (fmul 2 y1)))
+tangent-is x1 y1 h1 h2 = tangent-i x1 y1 (finv (fmul 2 y1)) h1 h2
+
+pub cw-is : (x1 x2 : ℕ) → x1 < p → x2 < p → cw x1 x2 ≡ fsub x2 x1
+cw-is x1 x2 h1 h2 = rw (below x1 h1, below x2 h2) refl
+
+pub tw-is : (y1 : ℕ) → y1 < p → tw y1 ≡ fmul 2 y1
+tw-is y1 h = rw (below y1 h) refl
+
+-- x2 − x1 is not 0 modulo p for x1 ≠ x2 below p; nor is 2 y1 for y1 not 0 below p.
+pub cw-nonzero : (x1 x2 : ℕ) → x1 < p → x2 < p → x1 ≢ x2 → fsub x2 x1 % p ≢ 0
+cw-nonzero x1 x2 h1 h2 ne z = ne (omega only (z, h1, h2))
+
+pub tw-nonzero : (y1 : ℕ) → y1 < p → y1 ≢ 0 → fmul 2 y1 % p ≢ 0
+tw-nonzero y1 h ne z = ne (omega only (z, h))
+
+-- The inverses in the form that CurveIds.antt's lemmas take.
+pub chord-inv : (x1 x2 : ℕ) → x1 < p → x2 < p → x1 ≢ x2 → (cw x1 x2 * finv (fsub x2 x1) + (p - 1) * 1) % p ≡ 0
+chord-inv x1 x2 h1 h2 ne =
+    let e : (fsub x2 x1 * finv (fsub x2 x1)) % p ≡ 1 % p = finv-inv (fsub x2 x1) (cw-nonzero x1 x2 h1 h2 ne) in
+    let e' : (cw x1 x2 * finv (fsub x2 x1)) % p ≡ 1 % p = ap (λ u. (u * finv (fsub x2 x1)) % p) (cw-is x1 x2 h1 h2) ∙ e in
+    zero-of-eq (cw x1 x2 * finv (fsub x2 x1)) 1 e'
+
+pub tangent-inv : (y1 : ℕ) → y1 < p → y1 ≢ 0 → (tw y1 * finv (fmul 2 y1) + (p - 1) * 1) % p ≡ 0
+tangent-inv y1 h ne =
+    let e : (fmul 2 y1 * finv (fmul 2 y1)) % p ≡ 1 % p = finv-inv (fmul 2 y1) (tw-nonzero y1 h ne) in
+    let e' : (tw y1 * finv (fmul 2 y1)) % p ≡ 1 % p = ap (λ u. (u * finv (fmul 2 y1)) % p) (tw-is y1 h) ∙ e in
+    zero-of-eq (tw y1 * finv (fmul 2 y1)) 1 e'
+
+-- ---- Closure.
+
+pub chord-on : (x1 y1 x2 y2 : ℕ) → x1 < p → y1 < p → x2 < p → y2 < p → on_curve x1 y1 ≡ true → on_curve x2 y2 ≡ true
+    → x1 ≢ x2 → on_curve_point (chord x1 y1 x2 y2)
+chord-on x1 y1 x2 y2 h1 h2 h3 h4 c1 c2 ne =
+    let i = finv (fsub x2 x1) in
+    let z : Cv (cx x1 y1 x2 y2 i) (cy x1 y1 x2 y2 i) % p ≡ 0 =
+        chord-closed x1 y1 x2 y2 i (curve-zero x1 y1 c1) (curve-zero x2 y2 c2) (chord-inv x1 x2 h1 h3 ne) in
+    let on : on_curve_point (affine (cx x1 y1 x2 y2 i) (cy x1 y1 x2 y2 i)) =
+        (mod-below _, mod-below _, on-curve-of _ _ z) in
+    subst (λ A. on_curve_point A) (sym (chord-is x1 y1 x2 y2 h1 h2 h3 h4)) on
+
+pub tangent-on : (x1 y1 : ℕ) → x1 < p → y1 < p → on_curve x1 y1 ≡ true → y1 ≢ 0 → on_curve_point (tangent x1 y1)
+tangent-on x1 y1 h1 h2 c1 ne =
+    let i = finv (fmul 2 y1) in
+    let z : Cv (tx x1 y1 i) (ty x1 y1 i) % p ≡ 0 = tangent-closed x1 y1 i (curve-zero x1 y1 c1) (tangent-inv y1 h2 ne) in
+    let on : on_curve_point (affine (tx x1 y1 i) (ty x1 y1 i)) = (mod-below _, mod-below _, on-curve-of _ _ z) in
+    subst (λ A. on_curve_point A) (sym (tangent-is x1 y1 h1 h2)) on
+
+-- The sum of two points of the curve is a point of the curve: GroupLaws' `closed`.
+pub closed : (A B : Point) → on_curve_point A → on_curve_point B → on_curve_point (add A B)
+closed infinity B ha hb = hb
+closed (affine x1 y1) infinity ha hb = ha
+closed (affine x1 y1) (affine x2 y2) ha hb = by-x (eqb x1 x2) refl
+  where
+    by-y : (z : Bool) → (eqb y1 y2 && not (eqb y1 0)) ≡ z → on_curve_point (cond z (tangent x1 y1) infinity)
+    by-y true e =
+        let ny : y1 ≢ 0 = λ q. grind only (e, q) in
+        tangent-on x1 y1 ha.0 ha.1 ha.2 ny
+    by-y false e = tt
+    by-x : (z : Bool) → eqb x1 x2 ≡ z
+        → on_curve_point (cond z (cond (eqb y1 y2 && not (eqb y1 0)) (tangent x1 y1) infinity) (chord x1 y1 x2 y2))
+    by-x true e = by-y (eqb y1 y2 && not (eqb y1 0)) refl
+    by-x false e =
+        let ne : x1 ≢ x2 = λ q. grind only (e, q) in
+        chord-on x1 y1 x2 y2 ha.0 ha.1 hb.0 hb.1 ha.2 hb.2 ne

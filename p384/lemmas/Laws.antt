@@ -1,0 +1,344 @@
+-- `RcbLaws` (Twin.antt), proved: one RCB addition or doubling of coordinates below p that stand
+-- for points of the curve gives coordinates below p that stand for the twin's sum or double, a
+-- point of the curve. So the code's specification is the twin, for every input, with no
+-- hypothesis: `ecdh-affine`, `public_key-affine` here, and SignTwin.antt's and VerifyTwin.antt's
+-- theorems applied to `rcb-laws`.
+--
+-- Each case of the twin's group law is one of RcbIds.antt's identities, on inputs
+-- (x1 Z1 : y1 Z1 : Z1) and (x2 Z2 : y2 Z2 : Z2), or (X : Y : Z) with X ≡ Z ≡ 0 for the point at
+-- infinity: the chord (x1 ≠ x2), the tangent (the same point twice, y1 ≠ 0), opposite points,
+-- and the point at infinity on either side. What makes Z3 nonzero modulo p, which is the
+-- completeness of the formulas, is that GF(p) has no zero divisors (p is prime) and that no
+-- point of the curve has y = 0 (Curve.antt's `y-nonzero`): for the chord, Z3 is Z1² Z2² (x2 − x1)³
+-- times the y of P1 − P2; for the tangent, 8 Z1² Z2² y1³; for opposite points, Y3 is Z1² Z2²
+-- (2 y1)³ times the y of 2 P1.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.p384spec.specs.P384 use Point, add, affine, chord, double, finv, fmul, fsub, infinity, on_curve, p, tangent
+from Rattle.p384spec.specs.Lemmas.Window use on_curve_point
+from Rattle.p384spec.specs.Lemmas.Modp use
+    Cv, below, curve-zero, cw, cx, cy, div-of, eq-of-zero, mod-below, mul-of-div, neg, nz-mul, on-curve-of, tw, tx, ty
+from Rattle.p384spec.specs.Lemmas.Curve use
+    chord-inv, chord-is, cw-is, cw-nonzero, tangent-inv, tangent-is, tw-is, tw-nonzero, y-nonzero
+from Rattle.p384spec.specs.Lemmas.CurveIds use chord-closed, neg-on, same-x, tangent-closed
+from Rattle.p384.specs.Rcb use ProjPoint, rcb_add, rcb_double
+from Rattle.p384.specs.Lemmas.Twin use RcbLaws, good, in_range, represents
+from Rattle.p384.specs.Lemmas.RcbIds use
+    add-inf-x, add-inf-y, add-inf-z, chord-x, chord-y, chord-z, double-inf-x, double-inf-y, double-inf-z, double-x,
+    double-y, double-z, inf-add-x, inf-add-y, inf-add-z, inf-inf-x, inf-inf-y, inf-inf-z, opposite-x, opposite-y,
+    opposite-z, twice-x, twice-y, twice-z
+
+-- ---- Numbers below p.
+
+zero-below : (u : ℕ) → u < p → u % p ≡ 0 → u ≡ 0
+zero-below u h z = sym (below u h) ∙ z
+
+nz-of : (u : ℕ) → u % p ≢ 0 → u ≢ 0
+nz-of u h e = h (ap (λ v. v % p) e)
+
+nz-below : (u : ℕ) → u < p → u ≢ 0 → u % p ≢ 0
+nz-below u h ne z = ne (zero-below u h z)
+
+zero-mod : (u : ℕ) → u ≡ 0 → u % p ≡ 0
+zero-mod u e = ap (λ v. v % p) e
+
+eight : 8 % p ≢ 0
+eight z = absurd (omega only (z))
+
+-- ---- Coordinates.
+
+add-range : (R1 R2 : ProjPoint) → in_range (rcb_add R1 R2)
+add-range R1 R2 = (mod-below _, mod-below _, mod-below _)
+
+double-range : (R : ProjPoint) → in_range (rcb_double R)
+double-range R = (mod-below _, mod-below _, mod-below _)
+
+-- Coordinates below p that stand for (x, y): X ≡ x Z and Y ≡ y Z, exactly, as residues.
+rep : (R : ProjPoint) (x y : ℕ) → in_range R → represents R (affine x y)
+    → (R.0 ≡ (x * R.2) % p) × (R.1 ≡ (y * R.2) % p) × (R.2 % p ≢ 0)
+rep R x y r h =
+    let hz : R.2 % p ≢ 0 = nz-below R.2 r.2 h.0 in
+    let ex : R.0 % p ≡ (x * R.2) % p = mul-of-div R.0 R.2 hz ∙ ap (λ u. (u * R.2) % p) h.1 in
+    let ey : R.1 % p ≡ (y * R.2) % p = mul-of-div R.1 R.2 hz ∙ ap (λ u. (u * R.2) % p) h.2 in
+    (sym (below R.0 r.0) ∙ ex, sym (below R.1 r.1) ∙ ey, hz)
+
+rep-eq : (R : ProjPoint) (x y : ℕ) → in_range R → represents R (affine x y) → R ≡ ((x * R.2) % p, (y * R.2) % p, R.2)
+rep-eq R x y r h =
+    let q = rep R x y r h in
+    λ i. (q.0 i, q.1 i, R.2)
+
+-- What the identities give, as the twin's representation.
+rep-out : (R : ProjPoint) (x y : ℕ) → in_range R → x < p → y < p → R.2 % p ≢ 0
+    → (R.0 + (p - 1) * (x * R.2)) % p ≡ 0 → (R.1 + (p - 1) * (y * R.2)) % p ≡ 0 → represents R (affine x y)
+rep-out R x y r hx hy hz ex ey =
+    (nz-of R.2 hz, div-of R.0 R.2 x hz hx (eq-of-zero _ _ ex), div-of R.1 R.2 y hz hy (eq-of-zero _ _ ey))
+
+rep-inf : (R : ProjPoint) → in_range R → R.0 % p ≡ 0 → R.2 % p ≡ 0 → R.1 % p ≢ 0 → represents R infinity
+rep-inf R r h0 h2 h1 = (zero-below R.0 r.0 h0, zero-below R.2 r.2 h2, nz-of R.1 h1)
+
+-- A nonzero quantity Q with R.k ≡ Q.
+nz-eq : (u Q : ℕ) → (u + (p - 1) * Q) % p ≡ 0 → Q % p ≢ 0 → u % p ≢ 0
+nz-eq u Q h nq z = nq (sym (eq-of-zero u Q h) ∙ z)
+
+-- ---- The cases, on inputs in the form of the identities.
+
+-- Two points at infinity.
+case-inf-inf : (X1 Y1 Z1 X2 Y2 Z2 : ℕ) → in_range (X1, Y1, Z1) → in_range (X2, Y2, Z2)
+    → represents (X1, Y1, Z1) infinity → represents (X2, Y2, Z2) infinity
+    → good (rcb_add (X1, Y1, Z1) (X2, Y2, Z2)) infinity
+case-inf-inf X1 Y1 Z1 X2 Y2 Z2 r1 r2 h1 h2 =
+    let S = rcb_add (X1, Y1, Z1) (X2, Y2, Z2) in
+    let a1 = zero-mod X1 h1.0 in
+    let c1 = zero-mod Z1 h1.1 in
+    let a2 = zero-mod X2 h2.0 in
+    let c2 = zero-mod Z2 h2.1 in
+    let n1 : Y1 % p ≢ 0 = nz-below Y1 r1.1 h1.2 in
+    let n2 : Y2 % p ≢ 0 = nz-below Y2 r2.1 h2.2 in
+    let ny : S.1 % p ≢ 0 =
+        nz-eq S.1 (Y1 * Y1 * Y2 * Y2) (inf-inf-y X1 Y1 Z1 X2 Y2 Z2 a1 c1 a2 c2)
+          (nz-mul (Y1 * Y1 * Y2) Y2 (nz-mul (Y1 * Y1) Y2 (nz-mul Y1 Y1 n1 n1) n2) n2) in
+    (add-range _ _, rep-inf S (add-range _ _) (inf-inf-x X1 Y1 Z1 X2 Y2 Z2 a1 c1 a2 c2) (inf-inf-z X1 Y1 Z1 X2 Y2 Z2 a1 c1 a2 c2) ny, tt)
+
+-- The point at infinity and an affine point, in either order.
+case-inf-add : (X1 Y1 Z1 x2 y2 Z2 : ℕ) → in_range (X1, Y1, Z1) → represents (X1, Y1, Z1) infinity
+    → on_curve_point (affine x2 y2) → Z2 % p ≢ 0
+    → good (rcb_add (X1, Y1, Z1) ((x2 * Z2) % p, (y2 * Z2) % p, Z2)) (affine x2 y2)
+case-inf-add X1 Y1 Z1 x2 y2 Z2 r1 h1 o2 hz =
+    let S = rcb_add (X1, Y1, Z1) ((x2 * Z2) % p, (y2 * Z2) % p, Z2) in
+    let a1 = zero-mod X1 h1.0 in
+    let c1 = zero-mod Z1 h1.1 in
+    let n1 : Y1 % p ≢ 0 = nz-below Y1 r1.1 h1.2 in
+    let ny : y2 % p ≢ 0 = y-nonzero x2 y2 (curve-zero x2 y2 o2.2) in
+    let nz : S.2 % p ≢ 0 =
+        nz-eq S.2 (y2 * Z2 * Z2 * Y1 * Y1) (inf-add-z X1 Y1 Z1 x2 y2 Z2 a1 c1)
+          (nz-mul (y2 * Z2 * Z2 * Y1) Y1 (nz-mul (y2 * Z2 * Z2) Y1 (nz-mul (y2 * Z2) Z2 (nz-mul y2 Z2 ny hz) hz) n1) n1) in
+    (add-range _ _,
+     rep-out S x2 y2 (add-range _ _) o2.0 o2.1 nz (inf-add-x X1 Y1 Z1 x2 y2 Z2 a1 c1) (inf-add-y X1 Y1 Z1 x2 y2 Z2 a1 c1),
+     o2)
+
+case-add-inf : (x1 y1 Z1 X2 Y2 Z2 : ℕ) → in_range (X2, Y2, Z2) → represents (X2, Y2, Z2) infinity
+    → on_curve_point (affine x1 y1) → Z1 % p ≢ 0
+    → good (rcb_add ((x1 * Z1) % p, (y1 * Z1) % p, Z1) (X2, Y2, Z2)) (affine x1 y1)
+case-add-inf x1 y1 Z1 X2 Y2 Z2 r2 h2 o1 hz =
+    let S = rcb_add ((x1 * Z1) % p, (y1 * Z1) % p, Z1) (X2, Y2, Z2) in
+    let a2 = zero-mod X2 h2.0 in
+    let c2 = zero-mod Z2 h2.1 in
+    let n2 : Y2 % p ≢ 0 = nz-below Y2 r2.1 h2.2 in
+    let ny : y1 % p ≢ 0 = y-nonzero x1 y1 (curve-zero x1 y1 o1.2) in
+    let nz : S.2 % p ≢ 0 =
+        nz-eq S.2 (y1 * Z1 * Z1 * Y2 * Y2) (add-inf-z x1 y1 Z1 X2 Y2 Z2 a2 c2)
+          (nz-mul (y1 * Z1 * Z1 * Y2) Y2 (nz-mul (y1 * Z1 * Z1) Y2 (nz-mul (y1 * Z1) Z1 (nz-mul y1 Z1 ny hz) hz) n2) n2) in
+    (add-range _ _,
+     rep-out S x1 y1 (add-range _ _) o1.0 o1.1 nz (add-inf-x x1 y1 Z1 X2 Y2 Z2 a2 c2) (add-inf-y x1 y1 Z1 X2 Y2 Z2 a2 c2),
+     o1)
+
+-- Two affine points with x1 ≠ x2: the chord.
+case-chord : (x1 y1 Z1 x2 y2 Z2 : ℕ) → on_curve_point (affine x1 y1) → on_curve_point (affine x2 y2)
+    → Z1 % p ≢ 0 → Z2 % p ≢ 0 → x1 ≢ x2
+    → good (rcb_add ((x1 * Z1) % p, (y1 * Z1) % p, Z1) ((x2 * Z2) % p, (y2 * Z2) % p, Z2)) (chord x1 y1 x2 y2)
+case-chord x1 y1 Z1 x2 y2 Z2 o1 o2 hz1 hz2 ne =
+    let S = rcb_add ((x1 * Z1) % p, (y1 * Z1) % p, Z1) ((x2 * Z2) % p, (y2 * Z2) % p, Z2) in
+    let i = finv (fsub x2 x1) in
+    let v1 = curve-zero x1 y1 o1.2 in
+    let v2 = curve-zero x2 y2 o2.2 in
+    let hi = chord-inv x1 x2 o1.0 o2.0 ne in
+    let w = cw x1 x2 in
+    let nw : w % p ≢ 0 = λ z. cw-nonzero x1 x2 o1.0 o2.0 ne (ap (λ u. u % p) (sym (cw-is x1 x2 o1.0 o2.0)) ∙ z) in
+    let yd = cy x1 y1 x2 (neg y2) i in
+    let nd : yd % p ≢ 0 = y-nonzero _ yd (chord-closed x1 y1 x2 (neg y2) i v1 (neg-on x2 y2 v2) hi) in
+    let nz : S.2 % p ≢ 0 =
+        nz-eq S.2 (Z1 * Z1 * Z2 * Z2 * w * w * w * yd) (chord-z x1 y1 Z1 x2 y2 Z2 i v1 v2 hi)
+          (nz-mul (Z1 * Z1 * Z2 * Z2 * w * w * w) yd
+            (nz-mul (Z1 * Z1 * Z2 * Z2 * w * w) w
+              (nz-mul (Z1 * Z1 * Z2 * Z2 * w) w
+                (nz-mul (Z1 * Z1 * Z2 * Z2) w
+                  (nz-mul (Z1 * Z1 * Z2) Z2 (nz-mul (Z1 * Z1) Z2 (nz-mul Z1 Z1 hz1 hz1) hz2) hz2) nw) nw) nw) nd) in
+    let on : on_curve_point (affine (cx x1 y1 x2 y2 i) (cy x1 y1 x2 y2 i)) =
+        (mod-below _, mod-below _, on-curve-of _ _ (chord-closed x1 y1 x2 y2 i v1 v2 hi)) in
+    let g : good S (affine (cx x1 y1 x2 y2 i) (cy x1 y1 x2 y2 i)) =
+        (add-range _ _,
+         rep-out S _ _ (add-range _ _) on.0 on.1 nz (chord-x x1 y1 Z1 x2 y2 Z2 i v1 v2 hi) (chord-y x1 y1 Z1 x2 y2 Z2 i v1 v2 hi),
+         on) in
+    subst (λ A. good S A) (sym (chord-is x1 y1 x2 y2 o1.0 o1.1 o2.0 o2.1)) g
+
+-- The same affine point twice, with y1 ≠ 0: the tangent.
+case-twice : (x1 y1 Z1 Z2 : ℕ) → on_curve_point (affine x1 y1) → Z1 % p ≢ 0 → Z2 % p ≢ 0 → y1 ≢ 0
+    → good (rcb_add ((x1 * Z1) % p, (y1 * Z1) % p, Z1) ((x1 * Z2) % p, (y1 * Z2) % p, Z2)) (tangent x1 y1)
+case-twice x1 y1 Z1 Z2 o1 hz1 hz2 ne =
+    let S = rcb_add ((x1 * Z1) % p, (y1 * Z1) % p, Z1) ((x1 * Z2) % p, (y1 * Z2) % p, Z2) in
+    let i = finv (fmul 2 y1) in
+    let v1 = curve-zero x1 y1 o1.2 in
+    let hi = tangent-inv y1 o1.1 ne in
+    let ny : y1 % p ≢ 0 = nz-below y1 o1.1 ne in
+    let nz : S.2 % p ≢ 0 =
+        nz-eq S.2 (8 * Z1 * Z1 * Z2 * Z2 * y1 * y1 * y1) (twice-z x1 y1 Z1 Z2 v1)
+          (nz-mul (8 * Z1 * Z1 * Z2 * Z2 * y1 * y1) y1
+            (nz-mul (8 * Z1 * Z1 * Z2 * Z2 * y1) y1
+              (nz-mul (8 * Z1 * Z1 * Z2 * Z2) y1
+                (nz-mul (8 * Z1 * Z1 * Z2) Z2 (nz-mul (8 * Z1 * Z1) Z2 (nz-mul (8 * Z1) Z1 (nz-mul 8 Z1 eight hz1) hz1) hz2) hz2)
+                ny) ny) ny) in
+    let on : on_curve_point (affine (tx x1 y1 i) (ty x1 y1 i)) =
+        (mod-below _, mod-below _, on-curve-of _ _ (tangent-closed x1 y1 i v1 hi)) in
+    let g : good S (affine (tx x1 y1 i) (ty x1 y1 i)) =
+        (add-range _ _,
+         rep-out S _ _ (add-range _ _) on.0 on.1 nz (twice-x x1 y1 Z1 Z2 i v1 hi) (twice-y x1 y1 Z1 Z2 i v1 hi), on) in
+    subst (λ A. good S A) (sym (tangent-is x1 y1 o1.0 o1.1)) g
+
+-- Opposite points, y2 ≡ −y1: the point at infinity.
+case-opposite : (x1 y1 y2 Z1 Z2 : ℕ) → on_curve_point (affine x1 y1) → Z1 % p ≢ 0 → Z2 % p ≢ 0 → (y2 + y1) % p ≡ 0
+    → good (rcb_add ((x1 * Z1) % p, (y1 * Z1) % p, Z1) ((x1 * Z2) % p, (y2 * Z2) % p, Z2)) infinity
+case-opposite x1 y1 y2 Z1 Z2 o1 hz1 hz2 hs =
+    let S = rcb_add ((x1 * Z1) % p, (y1 * Z1) % p, Z1) ((x1 * Z2) % p, (y2 * Z2) % p, Z2) in
+    let v1 = curve-zero x1 y1 o1.2 in
+    let ny : y1 % p ≢ 0 = y-nonzero x1 y1 v1 in
+    let ne : y1 ≢ 0 = nz-of y1 ny in
+    let i = finv (fmul 2 y1) in
+    let hi = tangent-inv y1 o1.1 ne in
+    let w = tw y1 in
+    let nw : w % p ≢ 0 = λ z. tw-nonzero y1 o1.1 ne (ap (λ u. u % p) (sym (tw-is y1 o1.1)) ∙ z) in
+    let nd : ty x1 y1 i % p ≢ 0 = y-nonzero _ _ (tangent-closed x1 y1 i v1 hi) in
+    let n1 : S.1 % p ≢ 0 =
+        nz-eq S.1 (Z1 * Z1 * Z2 * Z2 * w * w * w * ty x1 y1 i) (opposite-y x1 y1 y2 Z1 Z2 i v1 hs hi)
+          (nz-mul (Z1 * Z1 * Z2 * Z2 * w * w * w) (ty x1 y1 i)
+            (nz-mul (Z1 * Z1 * Z2 * Z2 * w * w) w
+              (nz-mul (Z1 * Z1 * Z2 * Z2 * w) w
+                (nz-mul (Z1 * Z1 * Z2 * Z2) w
+                  (nz-mul (Z1 * Z1 * Z2) Z2 (nz-mul (Z1 * Z1) Z2 (nz-mul Z1 Z1 hz1 hz1) hz2) hz2) nw) nw) nw) nd) in
+    (add-range _ _, rep-inf S (add-range _ _) (opposite-x x1 y1 y2 Z1 Z2 v1 hs) (opposite-z x1 y1 y2 Z1 Z2 v1 hs) n1, tt)
+
+-- ---- Addition.
+
+-- Zero modulo p, or not.
+nz-or-zero : (u : ℕ) → (u % p ≡ 0) ⊎ (u % p ≢ 0)
+nz-or-zero u = go (eqb (u % p) 0) refl
+  where
+    go : (b : Bool) → eqb (u % p) 0 ≡ b → (u % p ≡ 0) ⊎ (u % p ≢ 0)
+    go true e = inl ((eqb-eq-true_iff (u % p) 0).0 e)
+    go false e = inr ((eqb-eq-false_iff (u % p) 0).0 e)
+
+-- Two affine points with the same x are the same point or opposite.
+same-or-opposite : (x y1 y2 : ℕ) → y1 < p → y2 < p → on_curve x y1 ≡ true → on_curve x y2 ≡ true
+    → (y2 ≡ y1) ⊎ ((y2 + y1) % p ≡ 0)
+same-or-opposite x y1 y2 h1 h2 c1 c2 =
+    elim (mul-zero-cases (same-x x y1 y2 (curve-zero x y1 c1) (curve-zero x y2 c2))) [
+      inl d ↦ inl (sym (below y2 h2) ∙ eq-of-zero y2 y1 d ∙ below y1 h1)
+    | inr s ↦ inr s
+    ]
+  where
+    mul-zero-cases : ((y2 + (p - 1) * y1) * (y2 + y1)) % p ≡ 0 → ((y2 + (p - 1) * y1) % p ≡ 0) ⊎ ((y2 + y1) % p ≡ 0)
+    mul-zero-cases z = elim (nz-or-zero (y2 + (p - 1) * y1)) [
+        inl d ↦ inl d
+      | inr nd ↦ elim (nz-or-zero (y2 + y1)) [
+            inl s ↦ inr s
+          | inr ns ↦ absurd (nz-mul _ _ nd ns z)
+          ]
+      ]
+
+-- Both affine, in the identities' form.
+case-affine : (x1 y1 Z1 x2 y2 Z2 : ℕ) → on_curve_point (affine x1 y1) → on_curve_point (affine x2 y2)
+    → Z1 % p ≢ 0 → Z2 % p ≢ 0
+    → good (rcb_add ((x1 * Z1) % p, (y1 * Z1) % p, Z1) ((x2 * Z2) % p, (y2 * Z2) % p, Z2)) (add (affine x1 y1) (affine x2 y2))
+case-affine x1 y1 Z1 x2 y2 Z2 o1 o2 hz1 hz2 = by-x (eqb x1 x2) refl
+  where
+    by-y : x1 ≡ x2 → (z : Bool) → (eqb y1 y2 && not (eqb y1 0)) ≡ z
+        → good (rcb_add ((x1 * Z1) % p, (y1 * Z1) % p, Z1) ((x2 * Z2) % p, (y2 * Z2) % p, Z2)) (cond z (tangent x1 y1) infinity)
+    by-y xe true e =
+        let ye : y1 ≡ y2 = (eqb-eq-true_iff y1 y2).0 (grind only (e)) in
+        let ne : y1 ≢ 0 = λ q. grind only (e, q) in
+        let g = case-twice x1 y1 Z1 Z2 o1 hz1 hz2 ne in
+        subst (λ x. good (rcb_add ((x1 * Z1) % p, (y1 * Z1) % p, Z1) ((x * Z2) % p, (y2 * Z2) % p, Z2)) (tangent x1 y1)) xe
+          (subst (λ y. good (rcb_add ((x1 * Z1) % p, (y1 * Z1) % p, Z1) ((x1 * Z2) % p, (y * Z2) % p, Z2)) (tangent x1 y1)) ye g)
+    by-y xe false e =
+        let c2 : on_curve x1 y2 ≡ true = subst (λ x. on_curve x y2 ≡ true) (sym xe) o2.2 in
+        let opp : (y2 + y1) % p ≡ 0 = elim (same-or-opposite x1 y1 y2 o1.1 o2.1 o1.2 c2) [
+              inl same ↦
+                let y0 : y1 ≡ 0 = grind only (e, same) in
+                absurd (y-nonzero x1 y1 (curve-zero x1 y1 o1.2) (ap (λ u. u % p) y0))
+            | inr s ↦ s
+            ] in
+        let g = case-opposite x1 y1 y2 Z1 Z2 o1 hz1 hz2 opp in
+        subst (λ x. good (rcb_add ((x1 * Z1) % p, (y1 * Z1) % p, Z1) ((x * Z2) % p, (y2 * Z2) % p, Z2)) infinity) xe g
+    by-x : (z : Bool) → eqb x1 x2 ≡ z
+        → good (rcb_add ((x1 * Z1) % p, (y1 * Z1) % p, Z1) ((x2 * Z2) % p, (y2 * Z2) % p, Z2))
+            (cond z (cond (eqb y1 y2 && not (eqb y1 0)) (tangent x1 y1) infinity) (chord x1 y1 x2 y2))
+    by-x true e = by-y ((eqb-eq-true_iff x1 x2).0 e) (eqb y1 y2 && not (eqb y1 0)) refl
+    by-x false e = case-chord x1 y1 Z1 x2 y2 Z2 o1 o2 hz1 hz2 ((eqb-eq-false_iff x1 x2).0 e)
+
+pub add-good : (R1 R2 : ProjPoint) (A1 A2 : Point) → good R1 A1 → good R2 A2 → good (rcb_add R1 R2) (add A1 A2)
+add-good R1 R2 infinity infinity g1 g2 = case-inf-inf R1.0 R1.1 R1.2 R2.0 R2.1 R2.2 g1.0 g2.0 g1.1 g2.1
+add-good R1 R2 infinity (affine x2 y2) g1 g2 =
+    let q2 = rep R2 x2 y2 g2.0 g2.1 in
+    subst (λ R. good (rcb_add R1 R) (affine x2 y2)) (sym (rep-eq R2 x2 y2 g2.0 g2.1))
+      (case-inf-add R1.0 R1.1 R1.2 x2 y2 R2.2 g1.0 g1.1 g2.2 q2.2)
+add-good R1 R2 (affine x1 y1) infinity g1 g2 =
+    let q1 = rep R1 x1 y1 g1.0 g1.1 in
+    subst (λ R. good (rcb_add R R2) (affine x1 y1)) (sym (rep-eq R1 x1 y1 g1.0 g1.1))
+      (case-add-inf x1 y1 R1.2 R2.0 R2.1 R2.2 g2.0 g2.1 g1.2 q1.2)
+add-good R1 R2 (affine x1 y1) (affine x2 y2) g1 g2 =
+    let q1 = rep R1 x1 y1 g1.0 g1.1 in
+    let q2 = rep R2 x2 y2 g2.0 g2.1 in
+    let g = case-affine x1 y1 R1.2 x2 y2 R2.2 g1.2 g2.2 q1.2 q2.2 in
+    subst (λ R. good (rcb_add R R2) (add (affine x1 y1) (affine x2 y2))) (sym (rep-eq R1 x1 y1 g1.0 g1.1))
+      (subst (λ R. good (rcb_add ((x1 * R1.2) % p, (y1 * R1.2) % p, R1.2) R) (add (affine x1 y1) (affine x2 y2)))
+        (sym (rep-eq R2 x2 y2 g2.0 g2.1)) g)
+
+-- ---- Doubling.
+
+double-affine : (x1 y1 Z1 : ℕ) → on_curve_point (affine x1 y1) → Z1 % p ≢ 0
+    → good (rcb_double ((x1 * Z1) % p, (y1 * Z1) % p, Z1)) (tangent x1 y1)
+double-affine x1 y1 Z1 o1 hz =
+    let S = rcb_double ((x1 * Z1) % p, (y1 * Z1) % p, Z1) in
+    let v1 = curve-zero x1 y1 o1.2 in
+    let ny : y1 % p ≢ 0 = y-nonzero x1 y1 v1 in
+    let ne : y1 ≢ 0 = nz-of y1 ny in
+    let i = finv (fmul 2 y1) in
+    let hi = tangent-inv y1 o1.1 ne in
+    let nz : S.2 % p ≢ 0 =
+        nz-eq S.2 (8 * Z1 * Z1 * Z1 * Z1 * y1 * y1 * y1) (double-z x1 y1 Z1 v1)
+          (nz-mul (8 * Z1 * Z1 * Z1 * Z1 * y1 * y1) y1
+            (nz-mul (8 * Z1 * Z1 * Z1 * Z1 * y1) y1
+              (nz-mul (8 * Z1 * Z1 * Z1 * Z1) y1
+                (nz-mul (8 * Z1 * Z1 * Z1) Z1 (nz-mul (8 * Z1 * Z1) Z1 (nz-mul (8 * Z1) Z1 (nz-mul 8 Z1 eight hz) hz) hz) hz)
+                ny) ny) ny) in
+    let on : on_curve_point (affine (tx x1 y1 i) (ty x1 y1 i)) =
+        (mod-below _, mod-below _, on-curve-of _ _ (tangent-closed x1 y1 i v1 hi)) in
+    let g : good S (affine (tx x1 y1 i) (ty x1 y1 i)) =
+        (double-range _, rep-out S _ _ (double-range _) on.0 on.1 nz (double-x x1 y1 Z1 i v1 hi) (double-y x1 y1 Z1 i v1 hi), on) in
+    subst (λ A. good S A) (sym (tangent-is x1 y1 o1.0 o1.1)) g
+
+-- The twin's double of an affine point of the curve is its tangent, as y ≠ 0.
+pick : (c1 c2 : Bool) (T C : Point) → c1 ≡ true → c2 ≡ true → cond c1 (cond c2 T infinity) C ≡ T
+pick true true T C e1 e2 = refl
+pick true false T C e1 e2 = absurd (cc e2)
+pick false c2 T C e1 e2 = absurd (cc e1)
+
+double-is : (x y : ℕ) → y ≢ 0 → double (affine x y) ≡ tangent x y
+double-is x y ne =
+    let ex : eqb x x ≡ true = (eqb-eq-true_iff x x).1 refl in
+    let ey : eqb y y ≡ true = (eqb-eq-true_iff y y).1 refl in
+    let e0 : eqb y 0 ≡ false = (eqb-eq-false_iff y 0).1 ne in
+    let e2 : (eqb y y && not (eqb y 0)) ≡ true = ap (λ u. u && not (eqb y 0)) ey ∙ ap (λ u. true && not u) e0 in
+    pick (eqb x x) (eqb y y && not (eqb y 0)) (tangent x y) (chord x y x y) ex e2
+
+pub double-good : (R : ProjPoint) (A : Point) → good R A → good (rcb_double R) (double A)
+double-good R infinity g =
+    let S = rcb_double R in
+    let a = zero-mod R.0 g.1.0 in
+    let c = zero-mod R.2 g.1.1 in
+    let n : R.1 % p ≢ 0 = nz-below R.1 g.0.1 g.1.2 in
+    let ny : S.1 % p ≢ 0 =
+        nz-eq S.1 (R.1 * R.1 * R.1 * R.1) (double-inf-y R.0 R.1 R.2 a c) (nz-mul (R.1 * R.1 * R.1) R.1 (nz-mul (R.1 * R.1) R.1 (nz-mul R.1 R.1 n n) n) n) in
+    (double-range _, rep-inf S (double-range _) (double-inf-x R.0 R.1 R.2 a c) (double-inf-z R.0 R.1 R.2 a c) ny, tt)
+double-good R (affine x y) g =
+    let q = rep R x y g.0 g.1 in
+    let ne : y ≢ 0 = nz-of y (y-nonzero x y (curve-zero x y g.2.2)) in
+    subst (λ A. good (rcb_double R) A) (sym (double-is x y ne))
+      (subst (λ T. good (rcb_double T) (tangent x y)) (sym (rep-eq R x y g.0 g.1)) (double-affine x y R.2 g.2 q.2))
+
+-- RcbLaws holds.
+pub rcb-laws : RcbLaws
+rcb-laws = record { add-good = add-good; double-good = double-good }
