@@ -90,7 +90,9 @@ no point of order 2, and gives the a = −3 formulas as Algorithms 4 and 6. This
 code equal to the twin's transcription of the extracted chains (`p384/specs/Rcb.antt`), and,
 separately, that the whole ECDH equals the twin's affine one given `RcbLaws`, which asks more
 than the paper's result: that the transcribed chains compute the law, in the twin's
-representation, with coordinates below p ([CLAIMS.md](CLAIMS.md#the-two-hypotheses)).
+representation, with coordinates below p. `RcbLaws` is now proved for P-384
+(`p384/lemmas/Laws.antt`), so that equality holds with no hypothesis
+([CLAIMS.md](CLAIMS.md#the-two-hypotheses)).
 
 ## fiat-crypto's field (`p384/src/fiat.rt`)
 

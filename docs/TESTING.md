@@ -89,20 +89,57 @@ an S that is not 96 octets being answered `invalid` without a call; and `verifyd
 
 ## Planted bugs
 
-By hand (the patches are not in this repository), each in the code alone,
-built with proofs and then, by a temporary `proved = False` target, without them and tested:
+`tools/plant.py` holds the planted bugs as patches and reruns them, each in a disposable copy:
+`python3 -I tools/plant.py list` lists them, `code DIR` builds each bug in the code (and in the
+code's specification) with proofs by Bazel in a copy of HEAD (`bazel build //p384 //p384/kats
+//p384spec/kats`), and `lemmas DIR` checks each bug that the curve laws' lemmas must refuse by
+AnTT, the checker of Rattle's build, in a copy of the twin, the code's specification and the
+lemma files laid out under the build's module names (with `RattleGenerated.Prelude` replaced by
+a stub that defines its `⊤` as `Unit`, as the Prelude does). It prints one JSON line per bug,
+with the declarations that the refusal names.
 
-| Bug | Proof build | Tests without proofs |
-|---|---|---|
-| Montgomery constant −p⁻¹ mod 2^64 as `0x100000003` in a round of `fiat::mul` | fails (`mul_round`: the low word no longer clears) | fail: 0 of 50 CAVP, 19 of 790 Wycheproof |
-| A wrong curve constant: one word of b (`B_MONT`) changed by 1 | fails (`curve::add`) | fail: 0 of 50 CAVP |
-| A dropped reduction: `fiat::add` without its conditional subtraction of p | fails (`fiat::add`) | fail: 0 of 50 CAVP |
-| A swapped formula term: X3 = p1 − p4 for p4 − p1 in `curve::add` | fails (`curve::add`) | fail: 0 of 50 CAVP |
-| The on-curve check skipped in `decode_point` | fails (`decode_point`) | CAVP passes; fail: 784 of 790 Wycheproof, 364 of 414 OpenSSL checks |
-| The check x < p dropped in `decode_point` | fails (`decode_point`) | fail only the OpenSSL test's x = p point (416 of 417), added for this bug |
-| An off-by-one in the window: the digit read one bit too high | fails (`var_digit`) | fail: 0 of 50 CAVP |
-| One squaring too few in the inversion chain (93 for 94) | fails (`invert`) | fail: 0 of 50 CAVP |
-| The table's odd entry from t[j − 1] for t[j − 2] | fails (`scalar_mul`) | fail: 0 of 50 CAVP |
+The bugs in the code, first planted by hand at fb8bf19 and built with proofs and then, by a
+temporary `proved = False` target, without them and tested (the third column is from then;
+`tools/plant.py` does not rebuild without proofs). The last column is the rerun on the code of
+6e61b7e, each refused, the build exiting 1:
+
+| Bug (`tools/plant.py` name) | Proof build | Tests without proofs | Rerun: refused by |
+|---|---|---|---|
+| Montgomery constant −p⁻¹ mod 2^64 as `0x100000003` in a round of `fiat::mul` (`mont-constant`) | fails (`mul_round`: the low word no longer clears) | fail: 0 of 50 CAVP, 19 of 790 Wycheproof | `fiat-mul_round0-returns` (`p384/proofs/Fiat.antt`) |
+| A wrong curve constant: one word of b (`B_MONT`) changed by 1 (`b-word`) | fails (`curve::add`) | fail: 0 of 50 CAVP | `curve-add`, `curve-double`, `ecdh-on_curve` |
+| A dropped reduction: `fiat::add` without its conditional subtraction of p (`add-no-reduce`) | fails (`fiat::add`) | fail: 0 of 50 CAVP | `fiat-add` |
+| A swapped formula term: X3 = p1 − p4 for p4 − p1 in `curve::add` (`add-swap`) | fails (`curve::add`) | fail: 0 of 50 CAVP | `curve-add` |
+| The on-curve check skipped in `decode_point` (`no-on-curve`) | fails (`decode_point`) | CAVP passes; fail: 784 of 790 Wycheproof, 364 of 414 OpenSSL checks | `ecdh-decode_point` |
+| The check x < p dropped in `decode_point` (`no-x-range`) | fails (`decode_point`) | fail only the OpenSSL test's x = p point (416 of 417), added for this bug | `ecdh-decode_point` |
+| An off-by-one in the window: the digit read one bit too high (`digit-shift`) | fails (`var_digit`) | fail: 0 of 50 CAVP | `scalar-var_digit-returns` (`p384/proofs/Scalar.antt`) |
+| One squaring too few in the inversion chain (93 for 94) (`invert-chain`) | fails (`invert`) | fail: 0 of 50 CAVP | `field-invert-prove-13` (`p384/proofs/Field.antt`) |
+| The table's odd entry from t[j − 1] for t[j − 2] (`table-entry`) | fails (`scalar_mul`) | fail: 0 of 50 CAVP | `scalar-scalar_mul-loop-j-preserved` (`p384/proofs/Window.antt`) |
+
+`tools/plant.py` also reruns, in the same copy: RFC 6979 step f's separator 0x00 for 0x01 in
+`signing.rt` (`drbg-separator`), refused by `signing-drbg`; s's range unchecked in `verify`, r
+checked twice in its place (`no-s-range`), refused by `verifying-verify` and three of its
+answers in `p384/proofs/Verifying.antt`; and the code's specification's `rcb_add` with
+X3 = p1 − p4, the code unchanged (`rcb-spec-swap`), refused by six identities of
+`p384/lemmas/RcbIds.antt` (`chord-x`, `twice-x`, `opposite-x`, `inf-inf-x`, `inf-add-x`,
+`add-inf-x`), so neither the code's proof nor `RcbLaws` lets the specification drift.
+
+The bugs that the curve laws' lemmas refuse (`tools/plant.py lemmas`, on the lemmas of 6e61b7e;
+AnTT exits 1 for each and names these declarations):
+
+| Bug (`tools/plant.py` name) | Refused by |
+|---|---|
+| p's certificate with a wrong prime factor of p − 1 (`p-cert-factor`) | `p-prime` |
+| n's certificate with a wrong prime factor of n − 1 (`n-cert-factor`) | `n-prime` |
+| Pocklington's check without F² > N (`pocklington-size`) | `pocklington` |
+| The twin's b with its last digit changed (`twin-b`) | `xp-coprime` (no-root's certificate), `tangent-closed`, `base-good`, `base-point` and 19 of RcbIds.antt's identities |
+| The twin's chord without its − x2 (`twin-chord`) | `chord-is`, `window-nG` |
+| The twin's tangent with 3 x1 for 2 x1 (`twin-tangent`) | `tangent-is`, `window-nG` |
+| The twin's inverse as x^(p − 3) (`twin-finv`) | `finv-inv`, `window-nG` |
+| The twin's n with its last digit changed (`twin-n`) | `n-prime`, `window-nG` |
+| `rcb_add` with X3 = p1 − p4 (`rcb-add`) | `chord-x`, `twice-x`, `opposite-x`, `inf-inf-x`, `inf-add-x`, `add-inf-x` |
+| `rcb_double` with Z3 = p4 + p3 (`rcb-double`) | `double-x`, `double-y`, `double-z`, `double-inf-z` |
+| The product modulo the cubic with x⁴ ≡ 2x² − b x (`qmul`) | `qmul-root`, `xp-coprime` |
+| The normaliser reading x − y as x + y (`ring-sub`) | `norm-sound` |
 
 Four bugs planted in the twin (b, the chord, the tangent, the table) each failed its KATs
 ([docs/SPEC-REVIEW.md](SPEC-REVIEW.md)).

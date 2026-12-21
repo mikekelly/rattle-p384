@@ -32,6 +32,12 @@ Fetched on 20 December 2026, pinned to these commits. SHA-256 of each file follo
   formulas for a = −3. The paper proves that addition law; `RcbLaws` (p384/lemmas/Twin.antt)
   also asks that the transcribed chains compute it in the twin's representation, with every
   coordinate below p, which is this repository's obligation, not the paper's.
+- The chains of factors in the primality certificates of p and n (`tools/primality.py`, which
+  writes `p384spec/lemmas/Primality.antt`): D. J. Bernstein and T. Lange, SafeCurves,
+  "primality proofs" for P-384's p and l, https://safecurves.cr.yp.to/proof/ followed by each
+  prime in decimal and `.html`, fetched on 21 December 2026. Only the numbers are used: the
+  script checks every condition of Pocklington's theorem again, and AnTT's kernel checks it in
+  the build, so a wrong number is refused, not trusted.
 - Tools of the tests, not pinned in this repository: OpenSSL 3.5.5 and pyca/cryptography 46.0.5 (tests/openssl.py and tests/ecdsa_openssl.py; tests/protocol.py also states two signatures that they made, as constants).
 - A dependency, fetched by Bazel and not copied: rattle-sha2, https://github.com/mikekelly/rattle-sha2, commit 917a2f28aa20 (MODULE.bazel's `git_override`): SHA-384 and HMAC-SHA-384, proved against their twin, which the ECDSA twin uses.
 
