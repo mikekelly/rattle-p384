@@ -123,7 +123,7 @@ X3 = p1 − p4, the code unchanged (`rcb-spec-swap`), refused by six identities 
 `p384/lemmas/RcbIds.antt` (`chord-x`, `twice-x`, `opposite-x`, `inf-inf-x`, `inf-add-x`,
 `add-inf-x`), so neither the code's proof nor `RcbLaws` lets the specification drift.
 
-The bugs that the curve laws' lemmas refuse (`tools/plant.py lemmas`, on the lemmas of 6e61b7e;
+The bugs that the curve laws' lemmas refuse (`tools/plant.py lemmas`, on the lemmas of fb9f48c;
 AnTT exits 1 for each and names these declarations):
 
 | Bug (`tools/plant.py` name) | Refused by |
@@ -131,15 +131,17 @@ AnTT exits 1 for each and names these declarations):
 | p's certificate with a wrong prime factor of p − 1 (`p-cert-factor`) | `p-prime` |
 | n's certificate with a wrong prime factor of n − 1 (`n-cert-factor`) | `n-prime` |
 | Pocklington's check without F² > N (`pocklington-size`) | `pocklington` |
-| The twin's b with its last digit changed (`twin-b`) | `xp-coprime` (no-root's certificate), `tangent-closed`, `base-good`, `base-point` and 19 of RcbIds.antt's identities |
+| The twin's b with its last digit changed (`twin-b`) | over 40 declarations: `xp-coprime` (no-root's certificate), `tangent-closed`, `base-good`, `base-point`, 19 of RcbIds.antt's identities and AssocIds.antt's |
 | The twin's chord without its − x2 (`twin-chord`) | `chord-is`, `window-nG` |
 | The twin's tangent with 3 x1 for 2 x1 (`twin-tangent`) | `tangent-is`, `window-nG` |
 | The twin's inverse as x^(p − 3) (`twin-finv`) | `finv-inv`, `window-nG` |
 | The twin's n with its last digit changed (`twin-n`) | `n-prime`, `window-nG` |
-| `rcb_add` with X3 = p1 − p4 (`rcb-add`) | `chord-x`, `twice-x`, `opposite-x`, `inf-inf-x`, `inf-add-x`, `add-inf-x` |
+| `rcb_add` with X3 = p1 − p4 (`rcb-add`) | `chord-x`, `twice-x`, `opposite-x`, `inf-inf-x`, `inf-add-x`, `add-inf-x`, and associativity's `L-split-0` to `R-split-2` |
 | `rcb_double` with Z3 = p4 + p3 (`rcb-double`) | `double-x`, `double-y`, `double-z`, `double-inf-z` |
 | The product modulo the cubic with x⁴ ≡ 2x² − b x (`qmul`) | `qmul-root`, `xp-coprime` |
 | The normaliser reading x − y as x + y (`ring-sub`) | `norm-sound` |
+| The reducing normaliser lowering y's exponent by 1 for y² → x³ + a x + b (`ringcurve-lower`) | `mev-low` |
+| One coefficient of associativity's identity off by one (`assoc-coefficient`) | `L-split-0` and the bilinear forms that use it (`dx-0-0-zero` and the others) |
 
 Four bugs planted in the twin (b, the chord, the tangent, the table) each failed its KATs
 ([docs/SPEC-REVIEW.md](SPEC-REVIEW.md)).

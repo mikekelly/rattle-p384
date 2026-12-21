@@ -31,7 +31,8 @@ Fetched on 20 December 2026, pinned to these commits. SHA-256 of each file follo
   for elliptic curves", Journal of Number Theory 53, 1995), and its Algorithms 4 and 6, the
   formulas for a = −3. The paper proves that addition law; `RcbLaws` (p384/lemmas/Twin.antt)
   also asks that the transcribed chains compute it in the twin's representation, with every
-  coordinate below p, which is this repository's obligation, not the paper's.
+  coordinate below p, which is this repository's obligation, not the paper's; it is proved
+  (p384/lemmas/Laws.antt).
 - The chains of factors in the primality certificates of p and n (`tools/primality.py`, which
   writes `p384spec/lemmas/Primality.antt`): D. J. Bernstein and T. Lange, SafeCurves,
   "primality proofs" for P-384's p and l, https://safecurves.cr.yp.to/proof/ followed by each

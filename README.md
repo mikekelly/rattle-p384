@@ -16,8 +16,7 @@ and Batina (EUROCRYPT 2016) and its constant-time 4-bit window; ECDSA is written
 standards. SHA-384 and HMAC-SHA-384 are
 [rattle-sha2](https://github.com/mikekelly/rattle-sha2)'s, proved in the same way. The
 contracts are proved in AnTT against a specification (the "twin") written from SP 800-186,
-SP 800-56A, SEC 1, FIPS 186-5, RFC 6979 and RFC 3279; reading its scalar multiplication as
-SEC 1's takes one hypothesis, the associativity of the affine addition.
+SP 800-56A, SEC 1, FIPS 186-5, RFC 6979 and RFC 3279, with no hypothesis.
 
 **Status.** Research code. It has not been audited. Constant-time execution is not proved,
 and neither is the destruction of intermediate values that SP 800-56A and FIPS 186-5 ask
@@ -35,12 +34,10 @@ for. Read [the claims](docs/CLAIMS.md) before relying on it.
   formulas on coordinates below p compute the affine group law, proved
   (`p384/lemmas/Laws.antt`), with p and n proved prime by Pocklington certificates that AnTT's
   kernel checks, and x³ − 3x + b proved to have no root modulo p.
-- **Proved, given `GroupLaws`**: the twin's 4-bit window is scalar multiplication as SEC 1
-  defines it, Q added to itself d times. `GroupLaws` is closure and associativity of the
-  affine addition; closure is proved.
-- **Not proved**: the associativity of the affine addition. Seeded numerical checks
-  (`tools/curve_laws_check.py`) and an earlier independent review found it true; that is
-  evidence, not proof ([docs/CLAIMS.md](docs/CLAIMS.md#the-two-hypotheses)).
+- **Proved**: the twin's 4-bit window is scalar multiplication as SEC 1 defines it, Q added
+  to itself d times, from `GroupLaws`, closure and associativity of the affine addition, which
+  is proved (`p384/lemmas/Assoc.antt`); so G has order n, and `public_key` returns true for
+  every private key in [1, n − 1] ([docs/CLAIMS.md](docs/CLAIMS.md#the-two-hypotheses)).
 - **Proved**, by `refl`: the twin and the code's specification give the published answers of
   CAVP, Wycheproof's raw-point file and RFC 6979 A.2.6, as theorems that AnTT's kernel runs
   in the build.

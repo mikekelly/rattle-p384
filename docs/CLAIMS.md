@@ -1,8 +1,8 @@
 # What is proved, and what is only tested
 
 This page holds the claims in full: the summary, the contracts as built, the two hypotheses
-(one now proved, one half proved), the table of claims with the status of each, what is and is
-not said about timing and memory, and what a reader has to trust. The functions themselves are described in [API.md](API.md),
+(both now proved), the table of claims with the status of each, what is and is not said about
+timing and memory, and what a reader has to trust. The functions themselves are described in [API.md](API.md),
 the tests in [TESTING.md](TESTING.md).
 
 ## Summary
@@ -21,11 +21,11 @@ twin's division modulo p and inversion modulo n (x^(p − 2), k^(n − 2), by Fe
 theorem) are proved to be the inverses (`finv-inv`, `ninv-inv`). The twin computes its scalar
 multiples (ECDH's dQ, ECDSA's kG, u1 G and u2 Q) by a 4-bit window, and that window's
 equivalence to scalar multiplication as SEC 1 defines it, Q added to itself d times, is proved
-assuming `GroupLaws`: closure and associativity of the affine addition. Closure is proved
-(`closed`, `p384spec/lemmas/Curve.antt`); associativity is not, so `GroupLaws` remains a
-hypothesis, and so does nG = O read as SEC 1's nG. The evidence for associativity is numerical
-(`tools/curve_laws_check.py`, [docs/SPEC-REVIEW.md](SPEC-REVIEW.md#evidence-beyond-the-reading));
-that is evidence, not proof. Constant-time execution is not proved, and neither is the
+from `GroupLaws`, closure and associativity of the affine addition, and `GroupLaws` is proved
+too (`group-laws`, `p384/lemmas/Assoc.antt`): so the window is SEC 1's dQ with no hypothesis
+(`window-is-mul-proved`), nG = O (`nG-proved`), and dG ≠ O for every d in [1, n − 1], so that
+`public_key` returns true for every valid private key (its `succeeds` clause). Constant-time
+execution is not proved, and neither is the
 destruction of intermediate values that SP 800-56A and FIPS 186-5 ask for: the code leaves
 them on the stack. What only the tests check (the driver's parsing and printing, and
 agreement with OpenSSL, ACVP and Wycheproof) is evidence, not proof.
@@ -59,6 +59,7 @@ pub fn public_key(secret: &[u8; 48], public: &mut [u8; 97]) -> bool
     ensures twin { RcbLaws → elim (twin.public_key secret.now) [ the same two cases ] }
     ensures affine { elim (twin.public_key secret.now) [ the same two cases ] }
     ensures keyed { GroupLaws → twin.valid_scalar (twin.os2i secret.now) ≡ true → result ≡ true }
+    ensures succeeds { twin.valid_scalar (twin.os2i secret.now) ≡ true → result ≡ true }
 
 pub fn ecdh(secret: &[u8; 48], peer: &[u8; 97], shared: &mut [u8; 48]) -> bool
     ensures { elim (specs.ecdh_rcb secret.now peer.now) [
@@ -78,13 +79,12 @@ unconditional. The `twin` clause is the twin's answer given `RcbLaws`; the `affi
 the same with `RcbLaws` proved, so it too is unconditional. The `twin` clauses are kept as they
 were for the callers that cite them (rattle-secp384r1mlkem1024, rattle-composite-mldsa), which
 can now apply them to `rcb-laws` or cite the `affine` clauses instead. The `keyed` clause says
-that `public_key` succeeds for every valid private key, given `GroupLaws` (below), whose
-associativity is the one hypothesis left.
+that `public_key` succeeds for every valid private key given `GroupLaws` (below), and
+`succeeds` says it with `GroupLaws` proved.
 
 ## The two hypotheses
 
-Two hypotheses stood between the first clause and SEC 1's dQ. The first is now proved; the
-second is proved but for associativity:
+Two hypotheses stood between the first clause and SEC 1's dQ. Both are now proved:
 
 - `RcbLaws` (`p384/lemmas/Twin.antt`), which the `twin` clause assumes: one RCB addition or
   doubling of coordinates below p standing for points of the curve gives coordinates below p
@@ -108,19 +108,22 @@ second is proved but for associativity:
 - `GroupLaws` (`p384spec/lemmas/Window.antt`): the sum of two points of the curve is one, and
   the twin's addition is associative on them. Given it, the twin's window computes dQ as SEC 1
   defines it, Q added to itself d times. The `twin` and `affine` clauses do not assume it: they
-  state the window's answer. **Closure is proved** (`closed`, `p384spec/lemmas/Curve.antt`).
-  **Associativity is not**, so `GroupLaws` remains a hypothesis. The identity that it comes to
-  for three affine points, (P1 + P2) + P3 and P1 + (P2 + P3) by the complete formulas,
-  cross-multiplied, holds modulo the three curve equations (checked with Python's integers),
-  but it is too large for this pass: as a combination of the curve equations its cofactors run
-  to tens of thousands of terms, and the normaliser alone spends more than the kernel's
-  50,000,000 steps a declaration on its two products. The lemma that is missing is a
-  normaliser that reduces modulo y² = x³ + a x + b as it multiplies, or an equivalent split of
-  the identity. `tools/assoc_identity.py` checks the identity and prints its size (L's and R's
-  coordinates about 440 terms each, their cross products about 13,000, the cofactors about
-  16,700 for each of the two equations). The evidence is numerical: `tools/curve_laws_check.py` checks associativity on
-  10,000 seeded triples (with the special configurations P, P, Q; P, −P, Q; P, Q, −Q and
-  P, Q, −(P + Q)) and 100 window multiplications against double-and-add.
+  state the window's answer. **It is proved**: `group-laws : GroupLaws`
+  (`p384/lemmas/Assoc.antt`). Closure is `closed` (`p384spec/lemmas/Curve.antt`). For
+  associativity, with three affine points written (x : y : 1), L = rcb_add (rcb_add P1 P2) P3
+  stands for (P1 + P2) + P3 and R = rcb_add P1 (rcb_add P2 P3) for P1 + (P2 + P3) (`add-good`,
+  twice), and X_L Z_R ≡ X_R Z_L and Y_L Z_R ≡ Y_R Z_L modulo p and the three curve equations
+  (`chain-cross-X`, `chain-cross-Y`, `p384/lemmas/AssocIds.antt`), so that they stand for the
+  same point (`same-point`); the formulas being complete, only the point at infinity needs a
+  case of its own, where associativity holds by the twin's definition. That identity is too
+  large for one declaration (its cross products have about 13,000 terms, and its cofactors as a
+  combination of the curve equations about 16,700), so `tools/assoc_identities.py` cuts it in
+  three layers: L's and R's coordinates as sums of P3's monomials times 61 coefficients in P1
+  and P2; the cross differences, with the coefficients as unknowns, reduced by P3's equation;
+  and 36 bilinear forms in the coefficients, each 0 modulo the equations of P1 and P2, checked
+  by a normaliser that reduces y² to x³ + a x + b as it compares (`ring-red`,
+  `p384spec/lemmas/RingCurve.antt`, proved sound), so that no cofactor is written. The largest
+  takes 33.5 million of the kernel's 50 million steps.
 
 ## The contracts of ECDSA
 
@@ -162,7 +165,7 @@ follow from the first ones by `sign-is-twin`, `verify-is-twin` and `verify_der-i
 (`p384/lemmas/SignTwin.antt`, `VerifyTwin.antt`), proved for every input given `RcbLaws`,
 and the `affine` clauses from those with `rcb-laws` (`p384/lemmas/Affine.antt`: `sign-affine`,
 `verify-affine`, `verify_der-affine`); reading the twin's window as SEC 1's kP needs
-`GroupLaws`, as for ECDH. No other hypothesis is assumed. `signature_to_der` and `public_key_valid` involve no curve arithmetic and are
+`GroupLaws`, as for ECDH, which is proved. No other hypothesis is assumed. `signature_to_der` and `public_key_valid` involve no curve arithmetic and are
 proved against the twin directly.
 
 ## The claims
@@ -174,10 +177,10 @@ proved against the twin directly.
 | `RcbLaws`: the RCB formulas for a = −3, as transcribed, compute the twin's group law on points of P-384, in the twin's representation, with coordinates below p, and the sum is a point of the curve (`rcb-laws`). By cases of the twin's law, each a polynomial identity modulo p checked by a normaliser by reflection, with Z3 ≠ 0 from p prime and no point with y = 0 | **Proved** | `p384/lemmas/Laws.antt`, `RcbIds.antt`; `p384spec/lemmas/Ring.antt`, `Modp.antt`, `CurveIds.antt`, `Curve.antt` |
 | p = 2^384 − 2^128 − 2^96 + 2^32 − 1 and n are prime (`p-prime`, `n-prime`): Pocklington certificates, chains of 12 and 13 down to primes below 10^10 (trial division), every check computed by the kernel; the chains are SafeCurves' (`tools/primality.py` regenerates and checks them). Fermat's little theorem for every prime (binomial theorem), so x^(p − 1) ≡ 1 (mod p) and k^(n − 1) ≡ 1 (mod n), and the twin's `finv` and `ninv` are inverses (`finv-inv`, `ninv-inv`) | **Proved** | `p384spec/lemmas/Primes.antt`, `Pocklington.antt`, `Primality.antt`, `Fermat.antt` |
 | x³ − 3x + b has no root modulo p (`no-root`), so no point of the curve has y = 0 (`y-nonzero`) and P-384 has no point of order 2 | **Proved** | `p384spec/lemmas/Curve.antt` |
-| The twin's `window_mul k P` (the window method) is `mul k P` (P added to itself k times, SEC 1 §2.2.1's definition of kP), for every k below 2^384 and point P of the curve, given `GroupLaws` (closure and associativity of the addition on the curve's points) | **Proved**, given `GroupLaws` | `p384spec/lemmas/Window.antt` |
+| The twin's `window_mul k P` (the window method) is `mul k P` (P added to itself k times, SEC 1 §2.2.1's definition of kP), for every k below 2^384 and point P of the curve (`window-is-mul` given `GroupLaws`; `window-is-mul-proved` with it proved) | **Proved** | `p384spec/lemmas/Window.antt`, `p384/lemmas/Assoc.antt` |
 | `GroupLaws`: closure, that the twin's sum of two points of the curve is one (`closed`) | **Proved** | `p384spec/lemmas/Curve.antt` |
-| G has order n: the twin's window gives nG = O (`window-nG`, by the kernel); given `GroupLaws`, nG = O as SEC 1 defines it (`nG`), dG ≠ O for every d in [1, n − 1] (`dG-nonzero`, from n prime), so the twin's `public_key` gives a key for every valid d (`public_key-valid`) and `public_key` returns true for it (its `keyed` clause) | **Proved**, given `GroupLaws` (associativity) | `p384spec/lemmas/Order.antt`, `p384/lemmas/Affine.antt`, `p384/src/ecdh.rt` |
-| `GroupLaws`: associativity of the twin's `add` on points of the curve | **Not proved.** The cross-multiplied identity of the complete formulas holds modulo the curve equations (Python), but is beyond this pass's normaliser within the kernel's step limit. Evidence: 10,000 seeded checks and 100 window multiplications against double-and-add (`tools/curve_laws_check.py`), and the KATs below | [the two hypotheses](#the-two-hypotheses) |
+| G has order n: the twin's window gives nG = O (`window-nG`, by the kernel); nG = O as SEC 1 defines it (`nG-proved`), dG ≠ O for every d in [1, n − 1] (`dG-nonzero-proved`, from n prime), so the twin's `public_key` gives a key for every valid d (`public_key-valid-proved`) and `public_key` returns true for it (its `succeeds` clause; `keyed` states it given `GroupLaws`) | **Proved** | `p384spec/lemmas/Order.antt`, `p384/lemmas/Assoc.antt`, `Affine.antt`, `p384/src/ecdh.rt` |
+| `GroupLaws`: associativity of the twin's `add` on points of the curve (`assoc`; `group-laws : GroupLaws`), from the cross-multiplied identity of the complete formulas modulo the curve equations, in three layers of generated identities, the last checked by a normaliser that reduces by the curve equation (proved sound) | **Proved** | `p384/lemmas/Assoc.antt`, `AssocIds.antt`; `p384spec/lemmas/RingCurve.antt` |
 | The scalar multiplication `scalar_mul` computes `rcb_window_mul` of the scalar's integer and the point's elements: its table, its digits from the scalar's words, its scan of the table by masks and its windows are the twin's (loop invariants) | **Proved** | `p384/src/scalar.rt`, `p384/proofs/Window.antt`, `Tables.antt`, `Masks.antt`, `Scalar.antt` |
 | The point formulas `curve::add` and `curve::double` compute `rcb_add` and `rcb_double`: each of their 43 and 34 field operations is the twin's operation on the elements that its words stand for | **Proved** | `p384/src/curve.rt` |
 | Decoding and validation: `decode_point` accepts 97 octets exactly when the twin's checks hold (first octet 04, x < p, y < p, on the curve), and then gives (x : y : 1) in the Montgomery domain; the private key is accepted exactly when it is in [1, n − 1]; `to_affine` gives X/Z and Y/Z, or reports Z = 0; the encodings are SEC 1's | **Proved** | `p384/src/ecdh.rt`, `p384/src/field.rt`, `p384/proofs/Bytes.antt` |
@@ -193,13 +196,14 @@ proved against the twin directly.
 | The driver parses requests, prints answers in hex, exits 2 at a malformed request and 1 at input that is not UTF-8, and prints `invalid` when a function returns false (and not the zeros, which only the proof covers) | **Tested only** | `tests/` |
 | The code runs in constant time | **Not claimed.** The port keeps its sources' branch-free shape on secret data, and the machine code of the scalar multiplication and field operations was read in the driver as built before ECDSA (fb8bf19); the ECDSA code's has not been ([docs/PORTING.md](PORTING.md#constant-time)); Rattle makes no claim about timing | [docs/PORTING.md](PORTING.md#constant-time) |
 
-`public_key` returns false exactly when d is not in [1, n − 1] or dG is the point at infinity;
-the second never happens, since G has prime order n, but that is not proved, so the contract
-states both. What is proved: n is prime, and the twin's window gives nG = O (`window-nG`);
-given `GroupLaws`, that is SEC 1's nG and no d in [1, n − 1] gives dG = O (`dG-nonzero`), which
-the `keyed` clause states of `public_key`. Without `GroupLaws`, whose associativity is not
-proved, the contract keeps the case. Likewise `ecdh` returns false on dQ = O as
-SP 800-56A §5.7.1.2 says, which never happens for a valid d and a valid Q.
+`public_key`'s first two clauses say that it returns false when d is not in [1, n − 1] or dG
+is the point at infinity, as the specifications' `none` does. The second case is proved never
+to arise: n is prime, the twin's window gives nG = O (`window-nG`), and with `GroupLaws`
+proved that is SEC 1's nG and no d in [1, n − 1] gives dG = O (`dG-nonzero-proved`), which
+`public_key`'s `succeeds` clause states: for a valid d it returns true. Likewise `ecdh`
+returns false on dQ = O as SP 800-56A §5.7.1.2 says, which never happens for a valid d and a
+valid Q, since the curve's group has n points (h = 1); that count is not proved here, so no
+clause states it.
 
 ## Constant time, and what is left in memory
 
@@ -243,14 +247,13 @@ To believe the proved claims, read:
   twin's functions with the code's scalar multiplication, written as chains of the twin's field
   operations; and `p384/specs/Field.antt`, which says which element of GF(p) six words stand
   for;
-- for the `affine` clauses, nothing more: `RcbLaws` is proved. To read the twin's window as
-  kP as SEC 1 defines it, `GroupLaws` in `p384spec/lemmas/Window.antt`, whose associativity
-  is a hypothesis.
+- for the `affine` and `succeeds` clauses, nothing more: `RcbLaws` and `GroupLaws` are proved,
+  so the twin's window is kP as SEC 1 defines it.
 
 Nothing else in `specs/`, `lemmas/` or `proofs/` needs reading, since AnTT checks it; the
-Python that writes `Primality.antt`, `CurveIds.antt` and `RcbIds.antt` (`tools/primality.py`,
-`tools/curve_identities.py`) is not trusted either, since a wrong certificate or cofactor is
-refused. The
+Python that writes `Primality.antt`, `CurveIds.antt`, `RcbIds.antt` and `AssocIds.antt`
+(`tools/primality.py`, `tools/curve_identities.py`, `tools/assoc_identities.py`) is not trusted
+either, since a wrong certificate, cofactor or coefficient is refused. The
 claims also rest on rattle-sha2's proofs of `sha384` and `hmac_sha384` against its twin, at the
 commit that `MODULE.bazel` pins; building `p384` checks those proofs too, as it checks every
 crate below it. Rattle's

@@ -86,15 +86,20 @@ LEMMAS = {
     'rcb-double': ('p384/specs/Rcb.antt', '    let Z3 = fadd p4 p4 in\n', '    let Z3 = fadd p4 p3 in\n', 'rcb_double with Z3 = p4 + p3'),
     'qmul': ('p384spec/lemmas/Modp.antt', 'A.2 * B.0 + 3 * (A.2 * B.2)', 'A.2 * B.0 + 2 * (A.2 * B.2)',
              'the product modulo the cubic with x⁴ ≡ 2x² − b x'),
+    'ringcurve-lower': ('p384spec/lemmas/RingCurve.antt', 'mlow (k ∷ e) zero = (k - 2) ∷ e', 'mlow (k ∷ e) zero = (k - 1) ∷ e',
+                        'the reducing normaliser lowering y\'s exponent by 1 for y² → x³ + a x + b'),
+    'assoc-coefficient': ('p384/lemmas/AssocIds.antt', 'lc_0_0_0 x1 y1 x2 y2 =\n    (p - 243) *', 'lc_0_0_0 x1 y1 x2 y2 =\n    (p - 242) *',
+                          'one coefficient of associativity\'s identity off by one'),
     'ring-sub': ('p384spec/lemmas/Ring.antt', 'norm m (sub a b) = padd (norm m a) (pscale (m - 1) [] (norm m b))',
                  'norm m (sub a b) = padd (norm m a) (norm m b)', 'the normaliser reading x − y as x + y'),
 }
 
 LEMMA_FILES = {
     'p384spec/specs': ['P384', 'ModN'],
-    'p384spec/lemmas': ['Pow', 'PowN', 'Window', 'Primes', 'Pocklington', 'Primality', 'Fermat', 'Ring', 'Modp', 'CurveIds', 'Curve', 'Order'],
+    'p384spec/lemmas': ['Pow', 'PowN', 'Window', 'Primes', 'Pocklington', 'Primality', 'Fermat', 'Ring', 'RingCurve', 'Modp', 'CurveIds',
+                        'Curve', 'Order'],
     'p384/specs': ['Field', 'Rcb', 'Ecdh'],
-    'p384/lemmas': ['Twin', 'RcbIds', 'Laws'],
+    'p384/lemmas': ['Twin', 'RcbIds', 'Laws', 'AssocIds', 'Assoc'],
 }
 
 

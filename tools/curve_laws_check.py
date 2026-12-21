@@ -3,9 +3,8 @@
 
 These are the checks behind the evidence that docs/SPEC-REVIEW.md describes for `RcbLaws` and
 `GroupLaws`, rewritten for this repository: the earlier independent review's own scripts are not
-in it. RcbLaws is now proved (p384/lemmas/Laws.antt) and GroupLaws' closure too
-(p384spec/lemmas/Curve.antt); associativity is not, and for it these checks remain the only
-evidence beyond the reading. Each function below is a transliteration, written apart from the
+in it. Both are now proved (p384/lemmas/Laws.antt, p384/lemmas/Assoc.antt); these checks stay
+as an independent transliteration. Each function below is a transliteration, written apart from the
 AnTT text: the twin's affine law (p384spec/specs/P384.antt: `add`, `double`, `window_mul`,
 `mul`), the RCB chains (p384/specs/Rcb.antt) and the twin's representation (`good` in
 p384/lemmas/Twin.antt).

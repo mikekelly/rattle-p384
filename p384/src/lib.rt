@@ -16,9 +16,8 @@
 //! twin's affine group law. `RcbLaws` is proved (`rcb-laws`, p384/lemmas/Laws.antt), so a third
 //! clause, `affine`, states the twin's answer with no hypothesis. The twin computes dQ by a
 //! 4-bit window, which is proved to be Q added to itself d times, SEC 1's dQ, given `GroupLaws`
-//! (p384spec/lemmas/Window.antt): closure and associativity of the affine addition. Closure is
-//! proved (`closed`, p384spec/lemmas/Curve.antt); associativity is not, and nothing is proved
-//! about timing. `ecdsa`'s functions have contracts of the same three kinds (src/ecdsa.rt).
+//! (p384spec/lemmas/Window.antt): closure and associativity of the affine addition, which are
+//! proved too (`group-laws`, p384/lemmas/Assoc.antt). Nothing is proved about timing. `ecdsa`'s functions have contracts of the same three kinds (src/ecdsa.rt).
 //! These, with `ecdsa`'s five functions, are the library's whole interface: the modules that
 //! implement them are private.
 

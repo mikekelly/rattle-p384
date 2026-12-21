@@ -1,27 +1,19 @@
 #!/usr/bin/env python3
-"""Where the proof of associativity stopped: the identity it needs, and its size.
+"""The identity behind associativity, whole, and its size.
 
-GroupLaws' associativity (p384spec/lemmas/Window.antt) is not proved. With RcbLaws proved
-(p384/lemmas/Laws.antt), it would follow, for three affine points P1, P2, P3 of the curve, from
-one identity of the complete formulas: with L = rcb_add (rcb_add P1 P2) P3 and
-R = rcb_add P1 (rcb_add P2 P3), each point written (x : y : 1),
+GroupLaws' associativity (p384spec/lemmas/Window.antt) is proved in p384/lemmas/Assoc.antt from
+one identity of the complete formulas: for three affine points P1, P2, P3 of the curve, written
+(x : y : 1), with L = rcb_add (rcb_add P1 P2) P3 and R = rcb_add P1 (rcb_add P2 P3),
 
-    X_L Z_R ≡ X_R Z_L  and  Y_L Z_R ≡ Y_R Z_L   modulo p and the three curve equations,
+    X_L Z_R ≡ X_R Z_L  and  Y_L Z_R ≡ Y_R Z_L   modulo p and the three curve equations.
 
-since L stands for (P1 + P2) + P3 and R for P1 + (P2 + P3) (add-good, twice), and two triples
-with these cross products equal stand for the same point (if Z_L ≡ 0 then Y_L Z_R ≡ Y_R Z_L
-gives Z_R ≡ 0, the coordinates being in the twin's representation). The cases with the point
-at infinity hold by the twin's definition of add. No case analysis is needed, the formulas being
-complete.
-
-This script checks that identity over GF(p) with b as a number, and prints the sizes that kept
-it out of this pass: the terms of L's and R's coordinates, of the products, of the reduced
-products, and of the cofactors that would write it as Ring.antt's `ideal` asks (G = sum c_i K_i,
-K_i the curve equations). The normaliser of Ring.antt spends more than the kernel's 50,000,000
-steps a declaration on the two products alone (a test of X_L Z_R ≡ Z_R X_L met the limit), and
-the cofactors run to tens of thousands of terms, megabytes of AnTT. What is missing is a
-normaliser that reduces modulo y² = x³ + a x + b as it multiplies (so that no cofactor is
-written), or a split of the identity into declarations that each stay under the limit.
+This script checks that identity over GF(p) with b as a number, and prints its size: the terms
+of L's and R's coordinates, of the products, of the reduced products, and of the cofactors that
+would write it as Ring.antt's `ideal` asks (G = sum c_i K_i, K_i the curve equations). Those
+sizes are why AssocIds.antt (tools/assoc_identities.py) cuts it in three layers and checks the
+last by RingCurve.antt's reducing normaliser, which writes no cofactor: done whole, the
+normaliser spends more than the kernel's 50,000,000 steps a declaration on the two products
+alone, and the cofactors would run to megabytes of AnTT.
 
     python3 -I tools/assoc_identity.py          # about three minutes
 """

@@ -14,8 +14,8 @@ pub fn ecdh(secret: &[u8; 48], peer: &[u8; 97], shared: &mut [u8; 48]) -> bool
 `public_key` gives the public key Q = dG of the private key d (48 octets, big-endian) as TLS
 sends it, 04 ‖ x ‖ y, each coordinate in 48 big-endian octets. It returns false, and writes 97
 zeros, if d is 0 or not below n (and would if dG were the point at infinity, which no such d
-gives, since G has prime order n; its `keyed` clause proves that it returns true for every
-valid d, given the associativity of the affine addition, [CLAIMS.md](CLAIMS.md#the-two-hypotheses)). `ecdh` gives the shared secret Z, the x-coordinate of dQ in 48
+gives, since G has prime order n; its `succeeds` clause proves that it returns true for every
+valid d, [CLAIMS.md](CLAIMS.md#the-two-hypotheses)). `ecdh` gives the shared secret Z, the x-coordinate of dQ in 48
 octets, leading zeros kept, for the peer's public key Q in the same 97-octet form. It returns
 false, and writes 48 zeros, if d is 0 or not below n, if Q fails validation (the first octet is
 not 04, x or y is not below p, or (x, y) is not on the curve), or if dQ is the point at

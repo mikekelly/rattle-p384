@@ -64,14 +64,14 @@ The sources, as read (their hashes are in [SOURCES.md](../SOURCES.md)):
   repository. Those symbolic facts are now theorems, checked by AnTT: `RcbLaws` is proved
   (`rcb-laws`, `p384/lemmas/Laws.antt`, by the identities of `p384/lemmas/RcbIds.antt`, among
   them Z3 ≡ Z1² Z2² (x2 − x1)³ y(P1 − P2) for the chord), as are `no-root` and the closure of the
-  affine law (`p384spec/lemmas/Curve.antt`); associativity is not.
+  affine law (`p384spec/lemmas/Curve.antt`), and associativity (`p384/lemmas/Assoc.antt`).
 - **The numerical checks, in this repository**: `tools/curve_laws_check.py`, written apart from
   the AnTT text, checks the RCB formulas against the twin's affine law with the full `good`
   relation (14,035 additions, P + P, P + (−P) and the point at infinity among them, and 2,005
   doublings, with seed 7 and 2,000 rounds), closure, 10,000 associativity checks on random and
   special triples, 100 window multiplications against double-and-add, nG = O, (n − 1)G = −G,
-  and gcd(x³ − 3x + b, x^p − x) = 1. For associativity this is the only evidence beyond the
-  reading; it is not proof.
+  and gcd(x³ − 3x + b, x^p − x) = 1. All of these are now theorems too; the checks stay as an
+  independent transliteration.
 - **Planted bugs in the twin**, each refused by `bazel build //p384spec/kats`: b with its last
   digit changed; the chord's x-coordinate without its `− x2`; the tangent's with 3x1 for 2x1;
   the table's doubling reading the entry after the right one. The first three, with n and the
@@ -142,7 +142,7 @@ The sources, as read (their hashes are in [SOURCES.md](../SOURCES.md)):
 | SP 800-186 §2.1.1, SEC 1 §2.2.1: the points (x, y) with y² = x³ + ax + b, and O | `on_curve x y`: `fmul y y` equals `fadd (fadd (fmul (fmul x x) x) (fmul a x)) b` | Yes. |
 | SP 800-186 A.1.1 and SEC 1 §2.2.1, the addition rule: P + O = O + P = P; −(x, y) = (x, −y) and P + (−P) = O; for P1 ≠ ±P2, λ = (y2 − y1)/(x2 − x1), x3 = λ² − x1 − x2, y3 = λ(x1 − x3) − y1; for P ≠ −P, 2P with λ = (3x1² + a)/(2y1), x3 = λ² − 2x1 | `add` and `double`, by cases: `add infinity Q = Q`; `add P infinity = P`; for two affine points, `chord` if x1 ≠ x2; `tangent` if they are the same point and y1 ≠ 0; otherwise O | For points of the curve with x1 = x2, y2 = ±y1, since y2² = y1²: equal points with y1 ≠ 0 double, and otherwise P2 = −P1 (which covers y1 = y2 = 0, where P = −P) and the sum is O. SEC 1's rule 3 says the same. `double P = add P P`. |
 | SEC 1 §2.2.1: "scalar multiplication is the process of adding P to itself k times" | `mul`: `mul 0 P = O`, `mul (k + 1) P = mul k P + P` | Yes. It takes k steps, so nothing runs it on a key. |
-| (no standard method) | `window_mul`: the fixed 4-bit window of the code, on `add` and `double` | `p384spec/lemmas/Window.antt` proves `window_mul k P ≡ mul k P` for every k below 2^384 and every point P of the curve, given closure and associativity: departure 3. Closure is proved; associativity is not. |
+| (no standard method) | `window_mul`: the fixed 4-bit window of the code, on `add` and `double` | `p384spec/lemmas/Window.antt` proves `window_mul k P ≡ mul k P` for every k below 2^384 and every point P of the curve, given closure and associativity: departure 3. Both are proved (`group-laws`), so it holds outright (`window-is-mul-proved`). |
 | SEC 1 §2.3.8, SP 800-56A C.1: an octet string as an integer, Σ M_i 256^(mlen − 1 − i) | `os2i (m ∷ ms) = m · 256^length ms + os2i ms` | Yes. |
 | SEC 1 §2.3.7, SP 800-56A C.1: an integer below 256^mlen as mlen octets, the most significant first | `i2os (len + 1) x = (x / 256^len) % 256 ∷ i2os len x` | Yes. |
 | SEC 1 §2.3.5, SP 800-56A C.2: a field element as ⌈log₂ p / 8⌉ = 48 octets | `fe2os x = i2os 48 x` | Yes. |
@@ -167,9 +167,12 @@ The sources, as read (their hashes are in [SOURCES.md](../SOURCES.md)):
    vectors. `p384spec/lemmas/Window.antt` proves the two equal for every k below 2^384 and every
    point of the curve, given `GroupLaws`: that the sum of two points of the curve is a point of
    the curve, and that `add` is associative on them. Both are part of the statement that the
-   points form a group (SEC 1 §2.2.1, SP 800-186 §2.1.1). The first is proved (`closed`,
-   `p384spec/lemmas/Curve.antt`); associativity is not, so `GroupLaws` remains a hypothesis.
-   The identity laws hold of `add` by its definition, and commutativity is not needed.
+   points form a group (SEC 1 §2.2.1, SP 800-186 §2.1.1). Both are proved: `closed`
+   (`p384spec/lemmas/Curve.antt`) and `assoc` (`p384/lemmas/Assoc.antt`, by the complete
+   formulas: the RCB sums (P1 + P2) + P3 and P1 + (P2 + P3) stand for the twin's, and their
+   cross products agree modulo the curve equations), so `group-laws : GroupLaws` and
+   `window-is-mul-proved`. The identity laws hold of `add` by its definition, and
+   commutativity is not needed.
 4. **Only the uncompressed form decodes.** SEC 1 §2.3.4 also decodes the single octet 00 (as
    O) and compressed points (02 or 03, then X). RFC 9846 §4.3.8.2 fixes the uncompressed form
    for TLS 1.3, and the code takes exactly 97 octets, so the twin decodes nothing else. On
@@ -212,7 +215,8 @@ that arithmetic in the twin's terms, and the contracts cite it:
   `p384/lemmas/Laws.antt` constructs `rcb-laws : RcbLaws`, with the identities of
   `RcbIds.antt`, `p-prime` and `no-root`; `p384/lemmas/Affine.antt` states
   `ecdh_rcb s M ≡ ecdh s M` and `public_key_rcb s ≡ public_key s` with no hypothesis. With
-  `GroupLaws` too, the code computes the x-coordinate of dQ as SEC 1 defines dQ.
+  `GroupLaws`, also proved (`p384/lemmas/Assoc.antt`), the code computes the x-coordinate of
+  dQ as SEC 1 defines dQ.
 
 So the claims stack up like this:
 
@@ -220,10 +224,11 @@ So the claims stack up like this:
 |---|---|
 | The code's `public_key` and `ecdh` compute `public_key_rcb` and `ecdh_rcb` | Proved (the contracts) |
 | `public_key_rcb` and `ecdh_rcb` equal the twin's `public_key` and `ecdh` | Proved (`public_key-affine`, `ecdh-affine`); also checked by `refl` on 815 inputs (both forms' KATs) |
-| The twin's `window_mul k P` is `mul k P`, P added to itself k times | Proved given `GroupLaws` |
+| The twin's `window_mul k P` is `mul k P`, P added to itself k times | Proved (`window-is-mul-proved`) |
 | `RcbLaws` | Proved (`rcb-laws`), from p prime (`p-prime`), no point of order 2 (`no-root`) and polynomial identities modulo p checked by a normaliser |
 | p and n are prime; the twin's `finv` and `ninv` are inverses | Proved (`p-prime`, `n-prime`, `finv-inv`, `ninv-inv`) |
-| `GroupLaws` | Closure proved (`closed`). Associativity not proved; checked numerically (`tools/curve_laws_check.py`, and the independent review) |
+| `GroupLaws` | Proved (`group-laws`: `closed`, `assoc`); also checked numerically (`tools/curve_laws_check.py`, and the independent review) |
+| G has order n (nG = O as SEC 1 defines it), and dG ≠ O for d in [1, n − 1] | Proved (`nG-proved`, `dG-nonzero-proved`) |
 | The code destroys its intermediate values (SP 800-56A §5.7.1.2, steps 2 and 4) | Not implemented: departure 6 |
 | The twin says what the standards say | Reviewed, above |
 
@@ -281,7 +286,7 @@ of 48 big-endian octets, `os2i`.
 | RFC 6979 and FIPS A.3.3 loop until a candidate is good | `attempts = 4`; `attempt zero … = none` | ECDSA departure 1. |
 | FIPS 186-5 §6.4: integers modulo n | `ModN.antt`: `nadd x y = (x + y) % n`, `nmul x y = (x * y) % n`, `npow` by squaring and multiplying | `p384spec/lemmas/PowN.antt` proves `npow x b ≡ x ^ b % n`. |
 | FIPS 186-5 §6.4.1 step 4: k⁻¹ mod n by Appendix B.1 (extended Euclid; "Other (constant time) algorithms that produce an equivalent result may be used") | `ninv k = npow k (n - 2)` (`ModN.antt`) | k^(n − 2) is k⁻¹ for k in [1, n − 1] by Fermat's little theorem, which needs n prime; both are proved (`n-prime`, `ninv-inv` in `p384spec/lemmas/Primality.antt` and `Fermat.antt`). `signature_of` only keeps s when k is in [1, n − 1]. |
-| Steps 5 to 8: R = [k]G; x_R, the affine x-coordinate, as an integer (SP 800-186 F.1); r = x_R mod n | `window_mul (os2i V1) (affine Gx Gy)` in `candidate`; `x_mod_n (affine x y) = x % n` | Yes, with `window_mul` = `mul` given `GroupLaws` (departure 3 above; its associativity is not proved); k = `os2i V1` is below 2^384, as that proof asks. `x_mod_n infinity = 0`: ECDSA departure 3. |
+| Steps 5 to 8: R = [k]G; x_R, the affine x-coordinate, as an integer (SP 800-186 F.1); r = x_R mod n | `window_mul (os2i V1) (affine Gx Gy)` in `candidate`; `x_mod_n (affine x y) = x % n` | Yes, with `window_mul` = `mul` (departure 3 above, proved); k = `os2i V1` is below 2^384, as that proof asks. `x_mod_n infinity = 0`: ECDSA departure 3. |
 | Step 9: s = k⁻¹(e + r·d) mod n | `nmul (ninv k) (nadd e (nmul r d))` | Yes: `nadd` and `nmul` reduce modulo n, and e (possibly ≥ n) is reduced with the sum. |
 | Step 11: if r = 0 or s = 0 and k is deterministic, output failure; with random k, choose another | Another candidate is tried | ECDSA departure 2. |
 | §6.4.1 input 2: d in [1, n − 1] | `sign_drbg d e KV = cond (valid_scalar d) … none` | The twin checks it: ECDSA departure 4. |
@@ -318,8 +323,8 @@ of 48 big-endian octets, `os2i`.
    goes on to the next candidate for both, as the twin's header says. The difference needs
    r = 0 or s = 0 from a valid k, with probability at most 8/(n − 1).
 3. **R = O counts as r = 0.** `x_mod_n infinity = 0`, so a candidate whose R is the point at
-   infinity is retried. No k in [1, n − 1] gives O, since G has prime order n, so this does not
-   arise. In verification, R1 = O is rejected, as §6.4.2 step 6 says.
+   infinity is retried. No k in [1, n − 1] gives O, since G has prime order n
+   (`dG-nonzero-proved`), so this does not arise. In verification, R1 = O is rejected, as §6.4.2 step 6 says.
 4. **Validity of d is checked by `sign`.** FIPS 186-5 §6.4.1 takes d in [1, n − 1] as an input
    condition; the twin says `none` for d = 0 or d ≥ n, as the code returns an error.
 5. **Inversion modulo n is by Fermat's little theorem**, which needs n prime (proved:

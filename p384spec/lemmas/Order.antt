@@ -4,7 +4,8 @@
 -- The twin's window gives nG = O by computation (`window-nG`, as p384spec/kats's base-order);
 -- `window-is-mul` reads that as `mul n G`, given GroupLaws. For d in [1, n − 1], n prime gives
 -- u = d^(n − 2) with u d = 1 + q n (Fermat.antt's ninv-inv), so dG = O would give
--- G = (1 + q n) G = (u d) G = u (dG) = O. Only associativity is assumed: closure is Curve.antt's.
+-- G = (1 + q n) G = (u d) G = u (dG) = O. GroupLaws is proved (p384/lemmas/Assoc.antt, which
+-- restates these theorems without it).
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from native.List use length

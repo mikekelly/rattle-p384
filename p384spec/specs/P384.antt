@@ -132,9 +132,9 @@ mul (suc k) P = add (mul k P) P
 -- for odd j. Then from the top digit down: acc = d_95 P, and for i from 94 down to 0, acc
 -- becomes 16 acc + d_i P, by four doublings and an addition. lemmas/Window.antt proves that
 -- this is `mul k P` for every k below 2^384 and every point P of the curve, given that the sum
--- of two points of the curve is one and that the addition is associative on them; the first
--- is proved (lemmas/Curve.antt), the second is not (docs/SPEC-REVIEW.md). This is the form
--- that the KATs compute.
+-- of two points of the curve is one and that the addition is associative on them; both are
+-- proved (lemmas/Curve.antt, and p384/lemmas/Assoc.antt). This is the form that the KATs
+-- compute.
 
 -- The 4-bit digit i of k: bits 4i to 4i + 3.
 abbrev pub digit : ℕ → ℕ → ℕ
